@@ -246,7 +246,12 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             'receipt'           => $order_id,
             'amount'            => $this->currency->format($order['total'], $order['currency_code'], $order['currency_value'], false) * 100,
             'currency'          => $order['currency_code'],
-            'payment_capture'   => ($this->config->get('payment_razorpay_payment_action') === 'authorize') ? 0 : 1
+            'payment_capture'   => ($this->config->get('payment_razorpay_payment_action') === 'authorize') ? 0 : 1,
+            // Bind the OpenCart order to the Razorpay order server-side so the
+            // webhook handler never has to trust a client-supplied note.
+            'notes'             => [
+                'opencart_order_id' => $order_id
+            ]
         ];
 
         return $data;
@@ -485,9 +490,9 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         }
 
         // Do not process if order is subscription type
-        if (isset($post['payload']['payment']['entity']['invoice_id']) === true)
+        if (isset($data['payload']['payment']['entity']['invoice_id']) === true)
         {
-            $rzpInvoiceId   = $post['payload']['payment']['entity']['invoice_id'];
+            $rzpInvoiceId   = $data['payload']['payment']['entity']['invoice_id'];
             $invoice        = $this->api->invoice->fetch($rzpInvoiceId);
             if (isset($invoice->subscription_id))
             {
@@ -501,7 +506,8 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         {
             $order_info = $this->model_checkout_order->getOrder($merchant_order_id);
             if ($order_info['payment_method']['code'] === 'razorpay.razorpay' and
-                ($order_info['order_status_id'] === '0'))
+                ($order_info['order_status_id'] === '0') and
+                $this->isPaymentForOrder($data, $order_info, $merchant_order_id))
             {
                 $this->model_checkout_order->addHistory($merchant_order_id, $this->config->get('payment_razorpay_order_status_id'), 'Payment Successful. Razorpay Payment Id:' . $razorpay_payment_id);
                 $this->log->write("order:$merchant_order_id updated by razorpay order.paid event");
@@ -549,7 +555,8 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $order_info = $this->model_checkout_order->getOrder($merchant_order_id);
             
             if ($order_info['payment_method']['code'] === 'razorpay.razorpay' and
-                $order_info['order_status_id'] === '0')
+                $order_info['order_status_id'] === '0' and
+                $this->isPaymentForOrder($data, $order_info, $merchant_order_id))
             {
                 try {
                     $capture_amount = $this->currency->format($order_info['total'], $order_info['currency_code'], $order_info['currency_value'], false) * 100;
@@ -577,6 +584,90 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                 }
             }
         }
+    }
+
+    /**
+     * Verify that a signed webhook actually refers to the OpenCart order it claims.
+     *
+     * The order id is client-influenced (it travels through Razorpay checkout notes),
+     * so before any order state change we bind the payment to the Razorpay order the
+     * server created for this OpenCart order, and require that order to:
+     *  - carry a receipt equal to this OpenCart order id, and
+     *  - have been created for the expected amount and currency.
+     *
+     * We compare the Razorpay *order* amount rather than the payment amount, because
+     * a single payment may legitimately differ from the order total once Razorpay
+     * offers, partial payments or multiple attempts are involved. The Razorpay order
+     * is the thing the server created from the OpenCart total, so it is the durable
+     * binding.
+     *
+     * @param array<string, mixed> $data             decoded webhook payload
+     * @param array<string, mixed> $order_info       OpenCart order
+     * @param int|string           $merchant_order_id order id taken from the payload
+     *
+     * @return bool true when the payment may be applied to the order
+     */
+    protected function isPaymentForOrder(array $data, array $order_info, $merchant_order_id): bool
+    {
+        $payment = $data['payload']['payment']['entity'] ?? [];
+
+        // The order total is the source of truth; compute the expected Razorpay
+        // amount exactly the way get_order_creation_data() does.
+        $expected_amount = (int)round($this->currency->format(
+            (float)$order_info['total'],
+            $order_info['currency_code'],
+            (float)$order_info['currency_value'],
+            false
+        ) * 100);
+
+        // Without an order id there is nothing to bind the payment to, so we cannot
+        // prove it belongs to this OpenCart order. Fail closed.
+        if (isset($payment['order_id']) === false)
+        {
+            $this->log->write("order:$merchant_order_id not updated: webhook carries no Razorpay order id to verify");
+
+            return false;
+        }
+
+        $razorpay_order_id = (string)$payment['order_id'];
+
+        try
+        {
+            $rzp_order = $this->api->order->fetch($razorpay_order_id);
+        }
+        catch (\Razorpay\Api\Errors\Error $e)
+        {
+            // Fail closed: if the binding cannot be verified, do not credit the order.
+            $this->log->write("order:$merchant_order_id not updated: could not verify Razorpay order $razorpay_order_id - " . $e->getMessage());
+
+            return false;
+        }
+
+        // receipt is set server-side in get_order_creation_data(); a payment
+        // belonging to a different OpenCart order cannot pass this.
+        if ((string)$rzp_order['receipt'] !== (string)$merchant_order_id)
+        {
+            $this->log->write("order:$merchant_order_id not updated: Razorpay order $razorpay_order_id carries receipt "
+                . $rzp_order['receipt'] . ', not this order');
+
+            return false;
+        }
+
+        // The Razorpay order must have been created for the expected amount and
+        // currency. This is the check that stops a small payment being applied to a
+        // large order, and it survives offers because it reads the order, not the
+        // payment.
+        if ((int)$rzp_order['amount'] !== $expected_amount or
+            (string)$rzp_order['currency'] !== $order_info['currency_code'])
+        {
+            $this->log->write("order:$merchant_order_id not updated: Razorpay order $razorpay_order_id is "
+                . $rzp_order['amount'] . ' ' . $rzp_order['currency'] . ', order total is '
+                . $expected_amount . ' ' . $order_info['currency_code']);
+
+            return false;
+        }
+
+        return true;
     }
 
     /**
