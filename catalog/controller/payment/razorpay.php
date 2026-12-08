@@ -322,8 +322,8 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         if (isset($postData['razorpay_payment_id']) === true)
         {
-            $razorpay_payment_id = $postData['razorpay_payment_id'];
-            $razorpay_signature = $postData['razorpay_signature'];
+            $razorpay_payment_id = preg_replace('/[^A-Za-z0-9_]/', '', (string)$postData['razorpay_payment_id']);
+            $razorpay_signature = preg_replace('/[^a-f0-9]/i', '', (string)($postData['razorpay_signature'] ?? ''));
             $merchant_order_id = $this->session->data['order_id'];
             $isSubscriptionCallBack = false;
 
@@ -380,9 +380,15 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             }
             catch (\Razorpay\Api\Errors\SignatureVerificationError $e)
             {
-                $this->model_checkout_order->addHistory($merchant_order_id, 10, $e->getMessage() . ' Payment Failed! Check Razorpay dashboard for details of Payment Id:' . $razorpay_payment_id);
+                // The payment id is unverified here. Keep it in the server log for merchant
+                // debugging, but never write it to the order history or session, which are
+                // rendered in the admin panel. Failure text stays fixed.
+                $this->log->write('Razorpay payment callback failed for order ' . $merchant_order_id
+                    . ' (payment id ' . $razorpay_payment_id . '): ' . $e->getMessage());
 
-                $this->session->data['error'] = $e->getMessage() . ' Payment Failed! Check Razorpay dashboard for details of Payment Id:' . $razorpay_payment_id;
+                $this->model_checkout_order->addHistory($merchant_order_id, 10, 'Payment Failed! Check Razorpay dashboard for details.');
+
+                $this->session->data['error'] = 'Payment Failed! Check Razorpay dashboard for details.';
                 $this->response->redirect($this->url->link('checkout/failure','language=' . $this->config->get('config_language'), true));
             }
         }
@@ -392,10 +398,10 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             {
                 $error = $_POST['error'];
 
-                $message = 'An error occured. Description : ' . $error['description'] . '. Code : ' . $error['code'];
+                $message = 'An error occured. Description : ' . htmlspecialchars($error['description'], ENT_QUOTES, 'UTF-8') . '. Code : ' . htmlspecialchars($error['code'], ENT_QUOTES, 'UTF-8');
 
                 if (isset($error['field']) === true) {
-                    $message .= 'Field : ' . $error['field'];
+                    $message .= 'Field : ' . htmlspecialchars($error['field'], ENT_QUOTES, 'UTF-8');
                 }
             }
             else
