@@ -226,10 +226,11 @@ class Razorpay extends \Opencart\System\Engine\Model {
         return $query->rows;
     }	
 
-	public function getSubscriptionDetails($subscriptionId)
+	public function getSubscriptionDetails($subscriptionId, $customerId)
     {
-        $this->rzpPdo->prepare("SELECT rs.*, pd.name AS productName, rpln.plan_name, rpln.plan_type, rpln.plan_id FROM " . DB_PREFIX . "razorpay_subscriptions rs LEFT JOIN " . DB_PREFIX . "razorpay_plans rpln on rs.plan_entity_id = rpln.entity_id  LEFT JOIN " . DB_PREFIX . "product_description pd on pd.product_id = rs.product_id WHERE `subscription_id` = :subscriptionId");
+        $this->rzpPdo->prepare("SELECT rs.*, pd.name AS productName, rpln.plan_name, rpln.plan_type, rpln.plan_id FROM " . DB_PREFIX . "razorpay_subscriptions rs LEFT JOIN " . DB_PREFIX . "razorpay_plans rpln on rs.plan_entity_id = rpln.entity_id  LEFT JOIN " . DB_PREFIX . "product_description pd on pd.product_id = rs.product_id WHERE rs.subscription_id = :subscriptionId AND rs.opencart_user_id = :customerId");
         $this->rzpPdo->bindParam(':subscriptionId', $this->db->escape($subscriptionId));
+        $this->rzpPdo->bindParam(':customerId', (int)$customerId);
         $query = $this->rzpPdo->execute();
 
         return $query->row;
@@ -244,7 +245,7 @@ class Razorpay extends \Opencart\System\Engine\Model {
         return $query->row;
     }
 
-	public function updateSubscriptionStatus($subscriptionId, $status, $user = null)
+	public function updateSubscriptionStatus($subscriptionId, $status, $user = null, $customerId = null)
     {
         $query = "UPDATE " . DB_PREFIX . "razorpay_subscriptions SET status = :status";
 
@@ -254,6 +255,11 @@ class Razorpay extends \Opencart\System\Engine\Model {
         }
         $query = $query ." WHERE subscription_id = :subscriptionId ";
 
+        if ($customerId !== null)
+        {
+            $query = $query . " AND opencart_user_id = :customerId";
+        }
+
         $this->rzpPdo->prepare($query);
         $this->rzpPdo->bindParam(':status', $this->db->escape($status));
 
@@ -262,6 +268,12 @@ class Razorpay extends \Opencart\System\Engine\Model {
             $this->rzpPdo->bindParam(':updated_by', $this->db->escape($user));
         }
         $this->rzpPdo->bindParam(':subscriptionId', $this->db->escape($subscriptionId));
+
+        if ($customerId !== null)
+        {
+            $this->rzpPdo->bindParam(':customerId', (int)$customerId);
+        }
+
         $this->rzpPdo->execute();
     }
 
@@ -269,14 +281,17 @@ class Razorpay extends \Opencart\System\Engine\Model {
     {
         $query = "UPDATE " . DB_PREFIX . "razorpay_subscriptions SET plan_entity_id = :plan_entity_id";
 
-        if($planData["qty"])
+        if(!empty($planData["qty"]))
         {
             $query = $query .", qty = :qty" ;
         }
-        $query = $query ." WHERE subscription_id = '" . $this->db->escape($planData["subscriptionId"]) . "'";
+        $query = $query ." WHERE subscription_id = :subscriptionId AND opencart_user_id = :customerId";
         $this->rzpPdo->prepare($query);
         $this->rzpPdo->bindParam(':plan_entity_id', (int)$planData['plan_entity_id']);
-        if ($planData["qty"])
+        $this->rzpPdo->bindParam(':subscriptionId', $this->db->escape($planData["subscriptionId"]));
+        $this->rzpPdo->bindParam(':customerId', (int)$planData['customer_id']);
+
+        if (!empty($planData["qty"]))
         {
             $this->rzpPdo->bindParam(':qty', (int)$planData["qty"]);
         }
@@ -320,11 +335,12 @@ class Razorpay extends \Opencart\System\Engine\Model {
         return $query->row;
     }
 
-    public function fetchPlanByEntityId($planEntityId)
+    public function fetchPlanByEntityIdForProduct($planEntityId, $productId)
     {
         $this->rzpPdo->prepare("SELECT * FROM " . DB_PREFIX
-            . "razorpay_plans WHERE `plan_status` = 1 AND `entity_id` = :planEntityId");
+            . "razorpay_plans WHERE `plan_status` = 1 AND `entity_id` = :planEntityId AND `opencart_product_id` = :productId");
         $this->rzpPdo->bindParam(':planEntityId', (int)$planEntityId);
+        $this->rzpPdo->bindParam(':productId', (int)$productId);
         $query = $this->rzpPdo->execute();
 
         return $query->row;

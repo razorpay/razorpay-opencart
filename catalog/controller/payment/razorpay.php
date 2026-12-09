@@ -763,19 +763,19 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     {
         if (!$this->customer->isLogged())
         {
-            $this->session->data['redirect'] = $this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true);
+            $this->session->data['redirect'] = $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'subscriptions', '', true);
 
-            $this->response->redirect($this->url->link('account/login', '', true));
+            return $this->response->redirect($this->url->link('account/login', '', true));
         }
 
         $this->load->language('extension/razorpay/payment/razorpay');
-        $this->document->setTitle($this->language->get('heading_title'));
+        $this->document->setTitle($this->language->get('heading_title_subscriptions'));
 
         $url = '';
 
         if (isset($this->request->get['page']))
         {
-            $url .= '&page=' . $this->request->get['page'];
+            $url .= '&page=' . (int)$this->request->get['page'];
         }
 
         $data['breadcrumbs'] = array();
@@ -791,22 +791,17 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         );
 
         $data['breadcrumbs'][] = array(
-            'text' => $this->language->get('heading_title'),
-            'href' => $this->url->link('extension/razorpay/payment/razorpay/subscriptions', $url, true)
+            'text' => $this->language->get('heading_title_subscriptions'),
+            'href' => $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'subscriptions', $url, true)
         );
 
-        if (isset($this->request->get['page']))
-        {
-            $page = (int)$this->request->get['page'];
-        }
-        else
-        {
-            $page = 1;
-        }
+        $page = isset($this->request->get['page']) ? max(1, (int)$this->request->get['page']) : 1;
 
         $this->load->model('extension/razorpay/payment/razorpay');
         $recurring_total = $this->model_extension_razorpay_payment_razorpay->getTotalOrderRecurring();
         $results = $this->model_extension_razorpay_payment_razorpay->getSubscriptionByUserId(($page - 1) * 10, 10);
+
+        $data['subscriptions'] = [];
 
         foreach ($results as $result)
         {
@@ -818,22 +813,34 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                 'total_count' => $result["total_count"],
                 'paid_count' => $result["paid_count"],
                 'remaining_count' => $result["remaining_count"],
-                'start_at' => isset($result['start_at']) ? date($this->language->get('date_format_short'), strtotime($result['start_at'])) : "",
-                'end_at' => isset($result['start_at']) ? date($this->language->get('date_format_short'), strtotime($result['end_at'])) : "",
-                'subscription_created_at' => isset($result['subscription_created_at']) ? date($this->language->get('date_format_short'), strtotime($result['subscription_created_at'])) : "",
-                'next_charge_at' => isset($result['next_charge_at']) ? date($this->language->get('date_format_short'), strtotime($result['next_charge_at'])) : "",
-                'view' => $this->url->link('extension/razorpay/payment/razorpay/info', "subscription_id={$result['subscription_id']}", true),
+                'start_at' => !empty($result['start_at']) ? date($this->language->get('date_format_short'), strtotime($result['start_at'])) : "",
+                'end_at' => !empty($result['end_at']) ? date($this->language->get('date_format_short'), strtotime($result['end_at'])) : "",
+                'subscription_created_at' => !empty($result['subscription_created_at']) ? date($this->language->get('date_format_short'), strtotime($result['subscription_created_at'])) : "",
+                'next_charge_at' => !empty($result['next_charge_at']) ? date($this->language->get('date_format_short'), strtotime($result['next_charge_at'])) : "",
+                'view' => $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'info', 'subscription_id=' . $result['subscription_id'], true),
             ];
         }
 
-        $pagination = new Pagination();
+        $pagination = new \Opencart\System\Library\Pagination();
         $pagination->total = $recurring_total;
         $pagination->page = $page;
         $pagination->limit = 10;
         $pagination->text = $this->language->get('text_pagination');
-        $pagination->url = $this->url->link('extension/razorpay/payment/razorpay/subscriptions', 'page={page}', true);
+        $pagination->url = $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'subscriptions', 'page={page}', true);
         $data['pagination'] = $pagination->render();
 
+        foreach ([
+            'column_id', 'column_order_subscription_id', 'column_product', 'column_status',
+            'column_total_count', 'column_paid_count', 'column_remaining_count',
+            'column_subscription_created_at', 'column_subscription_start_at',
+            'column_subscription_end_at', 'column_subscription_next_charge_at',
+            'button_view', 'text_empty', 'button_continue'
+        ] as $key)
+        {
+            $data[$key] = $this->language->get($key);
+        }
+
+        $data['heading_title'] = $this->language->get('heading_title_subscriptions');
         $data['continue'] = $this->url->link('account/account', '', true);
         $data['column_left'] = $this->load->controller('common/column_left');
         $data['column_right'] = $this->load->controller('common/column_right');
@@ -853,31 +860,27 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     {
         if (!$this->customer->isLogged())
         {
-            $this->session->data['redirect'] = $this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true);
+            $this->session->data['redirect'] = $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'subscriptions', '', true);
 
-            $this->response->redirect($this->url->link('account/login', '', true));
+            return $this->response->redirect($this->url->link('account/login', '', true));
         }
+
         $this->load->language('extension/razorpay/payment/razorpay');
 
-        if (!empty($this->request->get['subscription_id']))
-        {
-            $subscription_id = $this->request->get['subscription_id'];
-        }
-        else
-        {
-            $subscription_id = 0;
-        }
+        $subscription_id = isset($this->request->get['subscription_id']) && is_scalar($this->request->get['subscription_id'])
+            ? (string)$this->request->get['subscription_id']
+            : '';
 
         $this->load->model('extension/razorpay/payment/razorpay');
-        $recurring_info = $this->model_extension_razorpay_payment_razorpay->getSubscriptionDetails($subscription_id);
+        $recurring_info = $this->model_extension_razorpay_payment_razorpay->getSubscriptionDetails($subscription_id, (int)$this->customer->getId());
 
-        if(isset($this->session->data['error']))
+        if (isset($this->session->data['error']))
         {
             $data['error'] = $this->session->data['error'];
             unset($this->session->data['error']);
         }
 
-        if(isset($this->session->data['success']))
+        if (isset($this->session->data['success']))
         {
             $data['success'] = $this->session->data['success'];
             unset($this->session->data['success']);
@@ -891,7 +894,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
             if (isset($this->request->get['page']))
             {
-                $url .= '&page=' . $this->request->get['page'];
+                $url .= '&page=' . (int)$this->request->get['page'];
             }
 
             $data['breadcrumbs'] = array();
@@ -907,33 +910,49 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             );
 
             $data['breadcrumbs'][] = array(
-                'text' => $this->language->get('heading_title'),
-                'href' => $this->url->link('extension/razorpay/payment/razorpay/subscriptions', $url, true),
+                'text' => $this->language->get('heading_title_subscriptions'),
+                'href' => $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'subscriptions', $url, true),
             );
 
             $data['breadcrumbs'][] = array(
                 'text' => $this->language->get('text_heading_title_subscription'),
-                'href' => $this->url->link('extension/razorpay/payment/razorpay/info', 'subscription_id=' . $subscription_id . $url, true),
+                'href' => $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'info', 'subscription_id=' . $recurring_info['subscription_id'] . $url, true),
             );
+
+            $recurring_info['created_at_display'] = !empty($recurring_info['created_at'])
+                ? date($this->language->get('date_format_short'), strtotime($recurring_info['created_at']))
+                : '--';
+            $recurring_info['next_charge_at_display'] = !empty($recurring_info['next_charge_at'])
+                ? date($this->language->get('date_format_short'), strtotime($recurring_info['next_charge_at']))
+                : '--';
+
             $data['subscription_details'] = $recurring_info;
 
-            $subscriptionInvoice = $this->api->invoice->all(['subscription_id' => $subscription_id])->toArray();
+            $subscriptionInvoice = $this->api->invoice->all(['subscription_id' => $recurring_info['subscription_id']])->toArray();
             $data["items"] = $subscriptionInvoice["items"];
 
-            if ($recurring_info["status"] == "active")
-            {
-                $data['pauseurl'] = $this->url->link('extension/razorpay/payment/razorpay/pause', 'subscription_id=' . $subscription_id, true);
-            }
-            else if ($recurring_info["status"] == "paused")
-            {
-                $data['resumeurl'] = $this->url->link('extension/razorpay/payment/razorpay/resume', 'subscription_id=' . $subscription_id, true);
-            }
-
-            $data['cancelurl'] = $this->url->link('extension/razorpay/payment/razorpay/cancel', 'subscription_id=' . $subscription_id, true);
+            $data['pauseurl'] = $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'pause');
+            $data['resumeurl'] = $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'resume');
+            $data['cancelurl'] = $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'cancel');
 
             $data["plan_data"] = $this->model_extension_razorpay_payment_razorpay->getProductBasedPlans($recurring_info["product_id"]);
-            $data["updateUrl"] = $this->url->link('extension/razorpay/payment/razorpay/update');
+            $data["updateUrl"] = $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'update');
 
+            $data['subscription_id'] = $recurring_info['subscription_id'];
+            $data['token'] = $this->getSubscriptionToken();
+
+            foreach ([
+                'text_heading_title_subscription', 'text_subscription_detail', 'text_product',
+                'text_order_subscription_id', 'text_date_createdAt', 'text_status',
+                'text_date_next_charge_at', 'text_plan_details', 'text_plan_name',
+                'text_plan_id', 'text_plan_type', 'update_plan', 'text_qty',
+                'text_plan_list', 'text_invoice', 'text_date', 'text_invoice_id',
+                'text_amount', 'text_addon', 'text_total_amount', 'text_no_results',
+                'button_cancel', 'subscription_pause', 'subscription_resume'
+            ] as $key)
+            {
+                $data[$key] = $this->language->get($key);
+            }
 
             $data['column_left'] = $this->load->controller('common/column_left');
             $data['column_right'] = $this->load->controller('common/column_right');
@@ -961,16 +980,16 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             );
 
             $data['breadcrumbs'][] = array(
-                'text' => $this->language->get('heading_title'),
-                'href' => $this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true)
+                'text' => $this->language->get('heading_title_subscriptions'),
+                'href' => $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'subscriptions', '', true)
             );
 
             $data['breadcrumbs'][] = array(
                 'text' => $this->language->get('text_heading_title_subscription'),
-                'href' => $this->url->link('extension/razorpay/payment/razorpay/subscriptions/info', 'subscription_id=' . $subscription_id, true)
+                'href' => $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'info', 'subscription_id=' . $subscription_id, true)
             );
 
-            $data['continue'] = $this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true);
+            $data['continue'] = $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'subscriptions', '', true);
 
             $data['column_left'] = $this->load->controller('common/column_left');
             $data['column_right'] = $this->load->controller('common/column_right');
@@ -990,41 +1009,49 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     {
         if (!$this->customer->isLogged())
         {
-            $this->session->data['redirect'] = $this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true);
+            $this->session->data['redirect'] = $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'subscriptions', '', true);
 
-            $this->response->redirect($this->url->link('account/login', '', true));
+            return $this->response->redirect($this->url->link('account/login', '', true));
         }
+
+        if (!$this->isSubscriptionActionAllowed())
+        {
+            return $this->forbidden();
+        }
+
         $this->load->language('extension/razorpay/payment/razorpay');
+        $this->load->model('extension/razorpay/payment/razorpay');
 
-        if (!empty($this->request->get['subscription_id']))
+        $subscription = $this->model_extension_razorpay_payment_razorpay->getSubscriptionDetails(
+            $this->postValue('subscription_id'),
+            (int)$this->customer->getId()
+        );
+
+        if (empty($subscription))
         {
-            $subscription_id = $this->request->get['subscription_id'];
-        }
-        else
-        {
-            $subscription_id = 0;
+            return $this->notFound();
         }
 
         try
         {
-            $subscriptionData = $this->api->subscription->fetch($subscription_id)->resume(array('pause_at' => 'now'));
-            $this->load->model('extension/razorpay/payment/razorpay');
+            $subscriptionData = $this->api->subscription->fetch($subscription['subscription_id'])->resume(array('pause_at' => 'now'));
 
-            $this->model_extension_razorpay_payment_razorpay->updateSubscriptionStatus($this->request->get['subscription_id'], $subscriptionData->status);
-
-            $subscriptionData = $this->model_extension_razorpay_payment_razorpay->getSubscriptionById($subscription_id);
+            $this->model_extension_razorpay_payment_razorpay->updateSubscriptionStatus(
+                $subscription['subscription_id'],
+                $subscriptionData->status,
+                null,
+                (int)$this->customer->getId()
+            );
 
             $this->session->data['success'] = $this->language->get('subscription_resumed_message');
-
-            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/info', 'subscription_id=' . $subscription_id, true));
         }
         catch (\Razorpay\Api\Errors\Error $e)
         {
             $this->log->write($e->getMessage());
             $this->session->data['error'] = ucfirst($e->getMessage());
-
-            return  $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/info', 'subscription_id=' . $this->request->get['subscription_id'], true));
         }
+
+        return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'info', 'subscription_id=' . $subscription['subscription_id'], true));
     }
 
     /**
@@ -1034,41 +1061,49 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     {
         if (!$this->customer->isLogged())
         {
-            $this->session->data['redirect'] = $this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true);
+            $this->session->data['redirect'] = $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'subscriptions', '', true);
 
-            $this->response->redirect($this->url->link('account/login', '', true));
+            return $this->response->redirect($this->url->link('account/login', '', true));
         }
+
+        if (!$this->isSubscriptionActionAllowed())
+        {
+            return $this->forbidden();
+        }
+
         $this->load->language('extension/razorpay/payment/razorpay');
+        $this->load->model('extension/razorpay/payment/razorpay');
 
-        if (!empty($this->request->get['subscription_id']))
+        $subscription = $this->model_extension_razorpay_payment_razorpay->getSubscriptionDetails(
+            $this->postValue('subscription_id'),
+            (int)$this->customer->getId()
+        );
+
+        if (empty($subscription))
         {
-            $subscription_id = $this->request->get['subscription_id'];
+            return $this->notFound();
         }
-        else
+
+        try
         {
-            $subscription_id = 0;
-        }
+            $subscriptionData = $this->api->subscription->fetch($subscription['subscription_id'])->pause(array('pause_at' => 'now'));
 
-        try 
-        {
-            $subscriptionData = $this->api->subscription->fetch($subscription_id)->pause(array('pause_at' => 'now'));
-            $this->load->model('extension/razorpay/payment/razorpay');
-
-            $this->model_extension_razorpay_payment_razorpay->updateSubscriptionStatus($subscription_id, $subscriptionData->status);
-
-            $subscriptionData = $this->model_extension_razorpay_payment_razorpay->getSubscriptionById($subscription_id);
+            $this->model_extension_razorpay_payment_razorpay->updateSubscriptionStatus(
+                $subscription['subscription_id'],
+                $subscriptionData->status,
+                null,
+                (int)$this->customer->getId()
+            );
 
             $this->session->data['success'] = $this->language->get('subscription_paused_message');
-
-            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/info', 'subscription_id=' . $subscription_id, true));
-
         }
         catch (\Razorpay\Api\Errors\Error $e)
         {
             $this->log->write($e->getMessage());
             $this->session->data['error'] = ucfirst($e->getMessage());
-            return  $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/info', 'subscription_id=' . $this->request->get['subscription_id'], true));
         }
+
+        return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'info', 'subscription_id=' . $subscription['subscription_id'], true));
     }
 
     /**
@@ -1078,78 +1113,185 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     {
         if (!$this->customer->isLogged())
         {
-            $this->session->data['redirect'] = $this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true);
+            $this->session->data['redirect'] = $this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'subscriptions', '', true);
 
-            $this->response->redirect($this->url->link('account/login', '', true));
+            return $this->response->redirect($this->url->link('account/login', '', true));
         }
+
+        if (!$this->isSubscriptionActionAllowed())
+        {
+            return $this->forbidden();
+        }
+
         $this->load->language('extension/razorpay/payment/razorpay');
+        $this->load->model('extension/razorpay/payment/razorpay');
 
-        if (!empty($this->request->get['subscription_id']))
+        $subscription = $this->model_extension_razorpay_payment_razorpay->getSubscriptionDetails(
+            $this->postValue('subscription_id'),
+            (int)$this->customer->getId()
+        );
+
+        if (empty($subscription))
         {
-            $subscription_id = $this->request->get['subscription_id'];
+            return $this->notFound();
         }
-        else
-        {
-            $subscription_id = 0;
-        }
+
         try
         {
-            $subscriptionData = $this->api->subscription->fetch($subscription_id)->cancel(array('cancel_at_cycle_end'=>0));
-            $this->load->model('extension/razorpay/payment/razorpay');
+            $subscriptionData = $this->api->subscription->fetch($subscription['subscription_id'])->cancel(array('cancel_at_cycle_end' => 0));
 
-            $this->model_extension_razorpay_payment_razorpay->updateSubscriptionStatus($subscription_id,$subscriptionData->status, "user" );
-
-            $subscriptionData = $this->model_extension_razorpay_payment_razorpay->getSubscriptionById($subscription_id);
+            $this->model_extension_razorpay_payment_razorpay->updateSubscriptionStatus(
+                $subscription['subscription_id'],
+                $subscriptionData->status,
+                "user",
+                (int)$this->customer->getId()
+            );
 
             $this->session->data['success'] = $this->language->get('subscription_cancelled_message');
-
-            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/info', 'subscription_id=' . $subscription_id, true));
         }
-        catch(\Razorpay\Api\Errors\Error $e)
+        catch (\Razorpay\Api\Errors\Error $e)
         {
             $this->log->write($e->getMessage());
             $this->session->data['error'] = ucfirst($e->getMessage());
-
-            return  $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/info', 'subscription_id=' . $this->request->get['subscription_id'], true));
         }
+
+        return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'info', 'subscription_id=' . $subscription['subscription_id'], true));
     }
 
     /**
-     * Update subscription
+     * Update subscription plan and quantity
      */
     public function update()
     {
+        if (!$this->customer->isLogged())
+        {
+            return $this->forbidden();
+        }
+
+        if (!$this->isSubscriptionActionAllowed())
+        {
+            return $this->forbidden();
+        }
+
+        $this->load->language('extension/razorpay/payment/razorpay');
+        $this->load->model('extension/razorpay/payment/razorpay');
+
+        $customerId = (int)$this->customer->getId();
+        $subscription = $this->model_extension_razorpay_payment_razorpay->getSubscriptionDetails(
+            $this->postValue('subscription_id'),
+            $customerId
+        );
+
+        if (empty($subscription))
+        {
+            return $this->notFound();
+        }
+
+        if (in_array($subscription['status'], ['cancelled', 'paused', 'completed', 'expired', 'created'], true))
+        {
+            $this->session->data['error'] = $this->language->get('error_subscription_not_updatable');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'info', 'subscription_id=' . $subscription['subscription_id'], true));
+        }
+
+        $planEntityId = (int)$this->postValue('plan_entity_id');
+        $qtyValue = $this->postValue('qty');
+        $qty = $qtyValue === '' ? null : (int)$qtyValue;
+
+        if ($qty !== null && ($qty < 1 || $qty > 1000))
+        {
+            $this->session->data['error'] = $this->language->get('error_invalid_qty');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'info', 'subscription_id=' . $subscription['subscription_id'], true));
+        }
+
+        $plan = $this->model_extension_razorpay_payment_razorpay->fetchPlanByEntityIdForProduct($planEntityId, (int)$subscription['product_id']);
+
+        if (empty($plan))
+        {
+            $this->session->data['error'] = $this->language->get('error_invalid_plan');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'info', 'subscription_id=' . $subscription['subscription_id'], true));
+        }
+
         try
         {
-            $postData = $this->getKeyValueArray(file_get_contents('php://input'));
+            $planUpdateData = ['plan_id' => $plan['plan_id']];
 
-            $this->load->language('extension/razorpay/payment/razorpay');
-            $this->load->model('extension/razorpay/payment/razorpay');
-            $planData = $this->model_extension_razorpay_payment_razorpay->fetchPlanByEntityId($postData["plan_entity_id"]);
-
-            $planUpdateData['plan_id'] = $planData['plan_id'];
-
-            if($postData['qty'])
+            if ($qty !== null)
             {
-                $planUpdateData['quantity'] = $postData['qty'];
+                $planUpdateData['quantity'] = $qty;
             }
 
-            $this->api->subscription->fetch($postData["subscriptionId"])->update($planUpdateData)->toArray();
+            $this->api->subscription->fetch($subscription['subscription_id'])->update($planUpdateData)->toArray();
 
-            //Update plan in razorpay subscription table
-            $this->model_extension_razorpay_payment_razorpay->updateSubscriptionPlan($postData);
+            $this->model_extension_razorpay_payment_razorpay->updateSubscriptionPlan([
+                'subscriptionId' => $subscription['subscription_id'],
+                'customer_id' => $customerId,
+                'plan_entity_id' => $planEntityId,
+                'qty' => $qty,
+            ]);
 
             $this->session->data['success'] = $this->language->get('subscription_updated_message');
-
-            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/info', 'subscription_id=' . $postData['subscriptionId'], true));
-
         }
-        catch(\Razorpay\Api\Errors\Error $e)
+        catch (\Razorpay\Api\Errors\Error $e)
         {
             $this->log->write($e->getMessage());
             $this->session->data['error'] = ucfirst($e->getMessage());
-            return  $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/info', 'subscription_id=' . $postData['subscriptionId'], true));
         }
+
+        return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay' . $this->separator . 'info', 'subscription_id=' . $subscription['subscription_id'], true));
+    }
+
+    /**
+     * Storefront subscription actions are state changing, so they must be POST
+     * requests carrying the per-session token rendered into the form.
+     */
+    private function isSubscriptionActionAllowed()
+    {
+        if (($this->request->server['REQUEST_METHOD'] ?? '') !== 'POST')
+        {
+            return false;
+        }
+
+        $token = $this->postValue('token');
+
+        return !empty($this->session->data['razorpay_subscription_token'])
+            && $token !== ''
+            && hash_equals($this->session->data['razorpay_subscription_token'], $token);
+    }
+
+    private function postValue(string $key)
+    {
+        return isset($this->request->post[$key]) && is_scalar($this->request->post[$key])
+            ? (string)$this->request->post[$key]
+            : '';
+    }
+
+    private function getSubscriptionToken()
+    {
+        if (empty($this->session->data['razorpay_subscription_token']))
+        {
+            $this->session->data['razorpay_subscription_token'] = bin2hex(random_bytes(32));
+        }
+
+        return $this->session->data['razorpay_subscription_token'];
+    }
+
+    private function forbidden()
+    {
+        $this->response->addHeader('HTTP/1.1 403 Forbidden');
+        $this->response->setOutput('');
+
+        return '';
+    }
+
+    private function notFound()
+    {
+        $this->response->addHeader('HTTP/1.1 404 Not Found');
+        $this->response->setOutput('');
+
+        return '';
     }
 
     /**

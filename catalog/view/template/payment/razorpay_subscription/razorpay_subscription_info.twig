@@ -1,0 +1,165 @@
+{{ header }}
+<div id="account-subscription-info" class="container">
+  <ul class="breadcrumb">
+    {% for breadcrumb in breadcrumbs %}
+      <li class="breadcrumb-item"><a href="{{ breadcrumb.href }}">{{ breadcrumb.text }}</a></li>
+    {% endfor %}
+  </ul>
+  <div class="row">{{ column_left }}
+    {% if column_left and column_right %}
+      {% set class = 'col-sm-6' %}
+    {% elseif column_left or column_right %}
+      {% set class = 'col-sm-9' %}
+    {% else %}
+      {% set class = 'col-sm-12' %}
+    {% endif %}
+    <div id="content" class="{{ class }}">{{ content_top }}
+      <h1>{{ text_heading_title_subscription }}</h1>
+
+      {% if error %}
+        <div class="alert alert-danger alert-dismissible"><i class="fa-solid fa-circle-exclamation"></i> {{ error }}
+          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+      {% endif %}
+      {% if success %}
+        <div class="alert alert-success alert-dismissible"><i class="fa-solid fa-circle-check"></i> {{ success }}
+          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+      {% endif %}
+
+      <div class="mb-3">
+        {% if subscription_details.status not in ['cancelled', 'completed', 'expired'] %}
+          {% if subscription_details.status == 'active' %}
+            <form action="{{ pauseurl }}" method="post" class="d-inline">
+              <input type="hidden" name="subscription_id" value="{{ subscription_details.subscription_id }}">
+              <input type="hidden" name="token" value="{{ token }}">
+              <button type="submit" class="btn btn-warning">{{ subscription_pause }}</button>
+            </form>
+          {% elseif subscription_details.status == 'paused' %}
+            <form action="{{ resumeurl }}" method="post" class="d-inline">
+              <input type="hidden" name="subscription_id" value="{{ subscription_details.subscription_id }}">
+              <input type="hidden" name="token" value="{{ token }}">
+              <button type="submit" class="btn btn-primary">{{ subscription_resume }}</button>
+            </form>
+          {% endif %}
+          <form action="{{ cancelurl }}" method="post" class="d-inline">
+            <input type="hidden" name="subscription_id" value="{{ subscription_details.subscription_id }}">
+            <input type="hidden" name="token" value="{{ token }}">
+            <button type="submit" class="btn btn-danger">{{ button_cancel }}</button>
+          </form>
+        {% endif %}
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-bordered table-hover">
+          <thead>
+            <tr>
+              <td class="text-start" colspan="2">{{ text_subscription_detail }}</td>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="text-start" style="width: 50%;">
+                <b>{{ text_product }}</b> {{ subscription_details.productName }}<br>
+                <b>{{ text_order_subscription_id }}</b> {{ subscription_details.subscription_id }}<br>
+                <b>{{ text_date_createdAt }}</b> {{ subscription_details.created_at_display }}<br>
+                <b>{{ text_status }}</b> {{ subscription_details.status|capitalize }}<br>
+                {% if subscription_details.status == 'active' %}
+                  <b>{{ text_date_next_charge_at }}</b> {{ subscription_details.next_charge_at_display }}<br>
+                {% endif %}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <table class="table table-bordered table-hover">
+          <thead>
+            <tr>
+              <td class="text-start">{{ text_plan_details }}</td>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="text-start">
+                <b>{{ text_plan_name }}</b> {{ subscription_details.plan_name }}<br>
+                <b>{{ text_plan_id }}</b> {{ subscription_details.plan_id }}<br>
+                <b>{{ text_plan_type }}</b> {{ subscription_details.plan_type|capitalize }}<br>
+              </td>
+            </tr>
+            {% if plan_data and subscription_details.status not in ['cancelled', 'paused', 'completed', 'expired', 'created'] %}
+              <tr>
+                <td class="text-start">
+                  <form action="{{ updateUrl }}" method="post" id="form-plan-update">
+                    <div class="row mb-3">
+                      <label class="col-sm-2 col-form-label" for="input-plan">{{ text_plan_list }}</label>
+                      <div class="col-sm-10">
+                        <select name="plan_entity_id" id="input-plan" class="form-select">
+                          {% for plan in plan_data %}
+                            <option value="{{ plan.entity_id }}"{% if plan.entity_id == subscription_details.plan_entity_id %} selected{% endif %}>{{ plan.plan_name }}</option>
+                          {% endfor %}
+                        </select>
+                      </div>
+                    </div>
+                    <div class="row mb-3">
+                      <label class="col-sm-2 col-form-label" for="input-qty">{{ text_qty }}</label>
+                      <div class="col-sm-10">
+                        <input type="number" name="qty" value="{{ subscription_details.qty }}" min="1" max="1000" id="input-qty" class="form-control">
+                      </div>
+                    </div>
+                    <div class="text-end">
+                      <input type="hidden" name="subscription_id" value="{{ subscription_details.subscription_id }}">
+                      <input type="hidden" name="token" value="{{ token }}">
+                      <button type="submit" class="btn btn-primary">{{ update_plan }}</button>
+                    </div>
+                  </form>
+                </td>
+              </tr>
+            {% endif %}
+          </tbody>
+        </table>
+
+        <h3>{{ text_invoice }}</h3>
+        <div class="table-responsive">
+          <table class="table table-bordered table-hover">
+            <thead>
+              <tr>
+                <td class="text-start">{{ text_date }}</td>
+                <td class="text-start">{{ text_invoice_id }}</td>
+                <td class="text-start">{{ text_amount }}</td>
+                <td class="text-start">{{ text_status }}</td>
+                <td class="text-start">{{ text_total_amount }}</td>
+              </tr>
+            </thead>
+            <tbody>
+              {% if items %}
+                {% for item in items %}
+                  <tr>
+                    <td class="text-start">{{ item.billing_start ? item.billing_start|date('d-M-Y') : '--' }}</td>
+                    <td class="text-start">{{ item.id }}</td>
+                    <td class="text-start">
+                      {% if item.line_items.0 is defined %}
+                        {{ item.line_items.0.quantity }} x {{ item.line_items.0.unit_amount / 100 }}
+                      {% else %}
+                        --
+                      {% endif %}
+                    </td>
+                    <td class="text-start">{{ item.status|capitalize }}</td>
+                    <td class="text-start">{{ item.amount / 100 }}</td>
+                  </tr>
+                {% endfor %}
+              {% else %}
+                <tr>
+                  <td class="text-center" colspan="5">{{ text_no_results }}</td>
+                </tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {{ content_bottom }}
+    </div>
+    {{ column_right }}
+  </div>
+</div>
+{{ footer }}
