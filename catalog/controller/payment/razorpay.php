@@ -1119,6 +1119,21 @@ class Razorpay extends \Opencart\System\Engine\Controller {
      */
     public function update()
     {
+        // STRIX-14375: endpoint disabled.
+        //
+        // The subscription view templates were deleted in commit e971ed5
+        // ("deleted razorpay subscriptions view files"), so no storefront page links
+        // to this route any more. The method has no authentication and no ownership
+        // check, so any anonymous caller could rewrite the plan and quantity of any
+        // subscription in the merchant's Razorpay account and overwrite the local
+        // oc_razorpay_subscriptions record.
+        //
+        // The route now fails closed. The original body is left in place so the
+        // behaviour can be restored together with the views.
+        http_response_code(404);
+
+        exit;
+
         try
         {
             $postData = $this->getKeyValueArray(file_get_contents('php://input'));
