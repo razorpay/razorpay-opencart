@@ -436,6 +436,16 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         if (($enabled === '1') and
             (empty($data['event']) === false))
         {
+            // Fail closed: a webhook is only trustworthy when its signature can be
+            // verified. Without a stored secret no verification is possible, so the
+            // event must not be processed at all.
+            if (empty($this->config->get('payment_razorpay_webhook_secret')) === true)
+            {
+                $this->log->write('Razorpay webhook ignored: no webhook secret is configured, cannot verify signature');
+
+                return;
+            }
+
             if (isset($_SERVER['HTTP_X_RAZORPAY_SIGNATURE']) === true)
             {
                 try
@@ -513,7 +523,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $order_info = $this->model_checkout_order->getOrder($merchant_order_id);
             if ($order_info['payment_method']['code'] === 'razorpay.razorpay' and
                 ($order_info['order_status_id'] === '0') and
-                $this->isPaymentForOrder($data, $order_info, $merchant_order_id))
+                $this->isPaymentForOrder($data, $order_info, $merchant_order_id, true))
             {
                 $this->model_checkout_order->addHistory($merchant_order_id, $this->config->get('payment_razorpay_order_status_id'), 'Payment Successful. Razorpay Payment Id:' . $razorpay_payment_id);
                 $this->log->write("order:$merchant_order_id updated by razorpay order.paid event");
@@ -610,10 +620,12 @@ class Razorpay extends \Opencart\System\Engine\Controller {
      * @param array<string, mixed> $data             decoded webhook payload
      * @param array<string, mixed> $order_info       OpenCart order
      * @param int|string           $merchant_order_id order id taken from the payload
+     * @param bool                 $require_captured  also require the payment to be
+     *                                                 captured and the Razorpay order paid
      *
      * @return bool true when the payment may be applied to the order
      */
-    protected function isPaymentForOrder(array $data, array $order_info, $merchant_order_id): bool
+    protected function isPaymentForOrder(array $data, array $order_info, $merchant_order_id, bool $require_captured = false): bool
     {
         $payment = $data['payload']['payment']['entity'] ?? [];
 
@@ -631,6 +643,17 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         if (isset($payment['order_id']) === false)
         {
             $this->log->write("order:$merchant_order_id not updated: webhook carries no Razorpay order id to verify");
+
+            return false;
+        }
+
+        // order.paid must be backed by a payment that actually captured; otherwise a
+        // webhook naming the shopper's own unpaid order would mark it paid.
+        if ($require_captured === true and ($payment['status'] ?? '') !== 'captured')
+        {
+            $this->log->write("order:$merchant_order_id not updated: payment "
+                . ($payment['id'] ?? '(no id)') . ' is ' . ($payment['status'] ?? 'missing status')
+                . ', not captured');
 
             return false;
         }
@@ -673,6 +696,16 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             return false;
         }
 
+        // The Razorpay order itself must be paid, not merely created for the right
+        // amount, before the OpenCart order is credited.
+        if ($require_captured === true and (string)$rzp_order['status'] !== 'paid')
+        {
+            $this->log->write("order:$merchant_order_id not updated: Razorpay order $razorpay_order_id is "
+                . $rzp_order['status'] . ', not paid');
+
+            return false;
+        }
+
         return true;
     }
 
@@ -684,10 +717,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     {
         $webhookSecret = $this->config->get('payment_razorpay_webhook_secret');
 
-        if (empty($webhookSecret) === false)
+        // Fail closed: with no secret every payload can be forged, so an unverified
+        // webhook is treated as a verification failure rather than trusted.
+        if (empty($webhookSecret) === true)
         {
-            $this->api->utility->verifyWebhookSignature($payloadRawData, $actualSignature, $webhookSecret);
+            throw new \Razorpay\Api\Errors\SignatureVerificationError('Webhook secret is not configured');
         }
+
+        $this->api->utility->verifyWebhookSignature($payloadRawData, $actualSignature, $webhookSecret);
 
     }
 
