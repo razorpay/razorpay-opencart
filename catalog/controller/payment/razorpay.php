@@ -306,10 +306,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         if ($planData['plan_addons'])
         {
+            // The addon must be billed in the plan's currency. The session
+            // (storefront) currency is customer-controlled, so using it would
+            // let a shopper pay a 500 INR addon as 500 USD by switching the
+            // storefront currency.
             $item["item"] = [
                 "name" => "Addon amount",
                 "amount" => (int)(number_format($planData["plan_addons"] * 100, 0, ".", "")),
-                "currency" => $this->session->data['currency'],
+                "currency" => !empty($planData['plan_currency']) ? $planData['plan_currency'] : $this->config->get('config_currency'),
                 "description" => "Addon amount"
             ];
             $subscriptionData["addons"][] = $item;
