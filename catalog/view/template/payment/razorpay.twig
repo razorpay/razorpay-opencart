@@ -8,13 +8,13 @@
         {% else %}
             <input type="hidden" name="order_id" value="{{ razorpay_order_id }}">
         {% endif %}
-        <input type="hidden" name="image" value="{{ image }}">
-        <input type="hidden" name="name" value="{{ name }}">
+        <input type="hidden" name="image" value="{{ image|e('html_attr') }}">
+        <input type="hidden" name="name" value="{{ name|e('html_attr') }}">
         <input type="hidden" name="description" value="Order # {{ merchant_order_id }}">
 
-        <input type="hidden" name="prefill[name]" value="{{ card_holder_name }}">
-        <input type="hidden" name="prefill[contact]" value="{{ phone }}">
-        <input type="hidden" name="prefill[email]" value="{{ email }}">
+        <input type="hidden" name="prefill[name]" value="{{ card_holder_name|e('html_attr') }}">
+        <input type="hidden" name="prefill[contact]" value="{{ phone|e('html_attr') }}">
+        <input type="hidden" name="prefill[email]" value="{{ email|e('html_attr') }}">
 
         <input type="hidden" name="notes[opencart_order_id]" value="{{ merchant_order_id }}">
 
@@ -42,7 +42,7 @@
             var razorpay_options = {
                 key: "{{ key_id }}",
                 subscription_id: "{{ razorpay_order_id }}",
-                name: "{{ name }}",
+                name: {{ name|json_encode|raw }},
                 description: "Order # {{ merchant_order_id }}",
                 notes: {
                     opencart_order_id: "{{ merchant_order_id }}"
@@ -63,15 +63,15 @@
             var razorpay_options = {
                 key: "{{ key_id }}",
                 amount: "{{ total }}",
-                name: "{{ name }}",
+                name: {{ name|json_encode|raw }},
                 description: "Order # {{ merchant_order_id }}",
                 netbanking: true,
                 order_id: "{{ razorpay_order_id }}",
                 currency: "{{ currency_code }}",
                 prefill: {
-                    name: "{{ card_holder_name }}",
-                    email: "{{ email }}",
-                    contact: "{{ phone }}"
+                    name: {{ card_holder_name|json_encode|raw }},
+                    email: {{ email|json_encode|raw }},
+                    contact: {{ phone|json_encode|raw }}
                 },
                 notes: {
                     opencart_order_id: "{{ merchant_order_id }}"

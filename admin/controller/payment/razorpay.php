@@ -125,13 +125,21 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 				$data['razorpay_key_id'] = $this->config->get('payment_razorpay_key_id');
 			}
 
+			// The key secret is only rendered for users allowed to modify the
+			// extension; view-only admins must not receive it in the page source.
+			$canModify = $this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay');
+
 			if (isset($post['payment_razorpay_key_secret']))
 			{
 			$data['razorpay_key_secret'] = $post['payment_razorpay_key_secret'];
 			}
-			else
+			elseif ($canModify)
 			{
 			$data['razorpay_key_secret'] = $this->config->get('payment_razorpay_key_secret');
+			}
+			else
+			{
+			$data['razorpay_key_secret'] = '';
 			}
 
 			if (isset($post['payment_razorpay_order_status_id']))
@@ -472,6 +480,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $data['error_warning'] = $this->error['warning'];
         }
 
+        // Flash set by the permission guards before redirecting here.
+        if (isset($this->session->data['error_warning']) === true)
+        {
+            $data['error_warning'] = $this->session->data['error_warning'];
+
+            unset($this->session->data['error_warning']);
+        }
+
         if (isset($this->session->data['success']) === true)
         {
             $data['success'] = $this->session->data['success'];
@@ -584,6 +600,13 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     {
         $this->load->language('extension/razorpay/payment/razorpay');
 
+        if (!$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+        {
+            $this->session->data['error_warning'] = $this->language->get('error_permission');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay.getSubscription', 'user_token=' . $this->session->data['user_token'], true));
+        }
+
         $this->document->setTitle($this->language->get('heading_title'));
 
         $this->load->model('extension/razorpay/payment/razorpay');
@@ -630,6 +653,15 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
     public function changeSingleStatus()
     {
+        $this->load->language('extension/razorpay/payment/razorpay');
+
+        if (!$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+        {
+            $this->session->data['error_warning'] = $this->language->get('error_permission');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay.getSubscription', 'user_token=' . $this->session->data['user_token'], true));
+        }
+
         $status = $this->request->get['status'];
         $eid= [
             $this->request->get['entity_id']
@@ -665,6 +697,13 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     public function resumeSubscription($entity_id)
     {
         $this->load->language('extension/razorpay/payment/razorpay');
+
+        if (!$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+        {
+            $this->session->data['error_warning'] = $this->language->get('error_permission');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay.getSubscription', 'user_token=' . $this->session->data['user_token'], true));
+        }
 
         $this->document->setTitle($this->language->get('heading_title'));
 
@@ -712,6 +751,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     public function pauseSubscription($entity_id)
     {
         $this->load->language('extension/razorpay/payment/razorpay');
+
+        if (!$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+        {
+            $this->session->data['error_warning'] = $this->language->get('error_permission');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay.getSubscription', 'user_token=' . $this->session->data['user_token'], true));
+        }
+
         $url = '';
         $this->document->setTitle($this->language->get('heading_title'));
 
@@ -757,6 +804,13 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     public function cancelSubscription($entity_id)
     {
         $this->load->language('extension/razorpay/payment/razorpay');
+
+        if (!$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+        {
+            $this->session->data['error_warning'] = $this->language->get('error_permission');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay.getSubscription', 'user_token=' . $this->session->data['user_token'], true));
+        }
 
         $this->document->setTitle($this->language->get('heading_title'));
 
@@ -1187,29 +1241,42 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $this->error['plan_desc'] = $this->language->get('error_plan_desc');
         }
 
-        if ((!isset($this->request->get['billing_cycle'])) and
-            ($this->request->post['billing_cycle'] < 1))
-        {
-            $this->error['billing_cycle'] = $this->language->get('error_billing_cycle');
-        }
-        if ((!isset($this->request->get['billing_amount'])) and
-            ($this->request->post['billing_amount'] < 1))
-        {
-            $this->error['billing_amount'] = $this->language->get('error_billing_amount');
-        }
-        //validate for daily plan type
-        if ((($this->request->post['plan_type']) =='daily') and
-            ($this->request->post['billing_frequency'] < 7))
-        {
-            $this->error['billing_frequency'] = $this->language->get('error_billing_frequency_daily');
-        }
+		// Validation must read the submitted POST body. Checking the query
+		// string instead lets a caller bypass these rules by adding
+		// ?billing_cycle=1&billing_amount=1&billing_frequency=1 to the URL,
+		// which allowed zero-amount plans to be created.
+		$billingCycleRaw = trim((string)($this->request->post['billing_cycle'] ?? ''));
+		$billingAmountRaw = trim((string)($this->request->post['billing_amount'] ?? ''));
+		$billingFrequencyRaw = trim((string)($this->request->post['billing_frequency'] ?? ''));
+		$planType = (string)($this->request->post['plan_type'] ?? '');
 
-        if (((!isset($this->request->get['billing_frequency'])) and
-            ($this->request->post['billing_frequency'] < 1) and
-            ($this->request->post['plan_type']) !='daily'))
-        {
-            $this->error['billing_frequency'] = $this->language->get('error_billing_frequency');
-        }
+		// ctype_digit / decimal-pattern checks reject "1,000", "1e3", "7.9"
+		// which a plain (int)/(float) cast would silently coerce into valid values.
+		$billingCycleValid = (bool)preg_match('/^[1-9]\d*$/', $billingCycleRaw);
+		$billingFrequencyValid = (bool)preg_match('/^[1-9]\d*$/', $billingFrequencyRaw);
+		$billingAmountValid = (bool)preg_match('/^\d+(\.\d{1,2})?$/', $billingAmountRaw)
+			&& (float)$billingAmountRaw >= 1;
+
+		if (!$billingCycleValid)
+		{
+			$this->error['billing_cycle'] = $this->language->get('error_billing_cycle');
+		}
+		if (!$billingAmountValid)
+		{
+			$this->error['billing_amount'] = $this->language->get('error_billing_amount');
+		}
+		//validate for daily plan type
+		if (($planType == 'daily') and
+			(!$billingFrequencyValid or (int)$billingFrequencyRaw < 7))
+		{
+			$this->error['billing_frequency'] = $this->language->get('error_billing_frequency_daily');
+		}
+
+		if ((!$billingFrequencyValid) and
+			($planType != 'daily'))
+		{
+			$this->error['billing_frequency'] = $this->language->get('error_billing_frequency');
+		}
 
         return !$this->error;
     }
@@ -1217,6 +1284,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     public function add()
     {
         $this->load->language('extension/razorpay/payment/razorpay');
+
+        if (!$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+        {
+            $this->session->data['error_warning'] = $this->language->get('error_permission');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay.getPlan', 'user_token=' . $this->session->data['user_token'], true));
+        }
+
         $this->load->model('extension/razorpay/payment/razorpay');
 
         $this->document->setTitle($this->language->get('heading_title'));
@@ -1278,14 +1353,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             {
                 $this->error['warning'] = $this->language->get('text_subscription_status');
 
-                if (isset($this->error['warning']))
-                {
-                    $this->session->data['error_warning'] = $this->error['warning'];
-                }
-                else
-                {
-                    $this->session->data['error_warning'] = '';
-                }
                 $this->getForm();
             }
             else
@@ -1310,14 +1377,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     $this->log->write($e->getMessage());
                     $this->error['warning'] = $e->getMessage();
 
-                    if (isset($this->error['warning']))
-                    {
-                        $this->session->data['error_warning'] = $this->error['warning'];
-                    }
-                    else
-                    {
-                        $this->session->data['error_warning'] = '';
-                    }
                     $this->getForm();
 
                     return;
@@ -1358,14 +1417,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         if ($subscription_status === '0')
         {
             $this->error['warning'] = $this->language->get('text_subscription_status');
-            if (isset($this->error['warning']))
-            {
-                $this->session->data['error_warning'] = $this->error['warning'];
-            }
-            else
-            {
-                $this->session->data['error_warning'] = '';
-            }
         }
 
         $this->getForm();
@@ -1517,6 +1568,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $data['error_warning'] = $this->error['warning'];
         }
 
+        // Flash set by the permission guards before redirecting here.
+        if (isset($this->session->data['error_warning']) === true)
+        {
+            $data['error_warning'] = $this->session->data['error_warning'];
+
+            unset($this->session->data['error_warning']);
+        }
+
         if (isset($this->session->data['success']) === true)
         {
             $data['success'] = $this->session->data['success'];
@@ -1638,6 +1697,13 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     public function statusPlan()
     {
         $this->load->language('extension/razorpay/payment/razorpay');
+
+        if (!$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+        {
+            $this->session->data['error_warning'] = $this->language->get('error_permission');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay.getPlan', 'user_token=' . $this->session->data['user_token'], true));
+        }
 
         $this->document->setTitle($this->language->get('heading_title'));
 
