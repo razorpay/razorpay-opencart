@@ -1353,14 +1353,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             {
                 $this->error['warning'] = $this->language->get('text_subscription_status');
 
-                if (isset($this->error['warning']))
-                {
-                    $this->session->data['error_warning'] = $this->error['warning'];
-                }
-                else
-                {
-                    $this->session->data['error_warning'] = '';
-                }
                 $this->getForm();
             }
             else
@@ -1385,14 +1377,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     $this->log->write($e->getMessage());
                     $this->error['warning'] = $e->getMessage();
 
-                    if (isset($this->error['warning']))
-                    {
-                        $this->session->data['error_warning'] = $this->error['warning'];
-                    }
-                    else
-                    {
-                        $this->session->data['error_warning'] = '';
-                    }
                     $this->getForm();
 
                     return;
@@ -1433,14 +1417,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         if ($subscription_status === '0')
         {
             $this->error['warning'] = $this->language->get('text_subscription_status');
-            if (isset($this->error['warning']))
-            {
-                $this->session->data['error_warning'] = $this->error['warning'];
-            }
-            else
-            {
-                $this->session->data['error_warning'] = '';
-            }
         }
 
         $this->getForm();
