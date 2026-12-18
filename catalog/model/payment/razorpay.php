@@ -226,7 +226,7 @@ class Razorpay extends \Opencart\System\Engine\Model {
         return $query->rows;
     }	
 
-	public function getSubscriptionDetails($subscriptionId, $customerId = 0)
+	public function getSubscriptionDetails($subscriptionId, $customerId)
     {
         // Scoped to the requesting customer: without the opencart_user_id match
         // any logged-in customer could read another customer's subscription.

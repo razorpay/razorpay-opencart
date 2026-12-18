@@ -1050,7 +1050,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         if (!$this->customerOwnsSubscription($subscription_id))
         {
-            $this->session->data['error'] = $this->language->get('error_subscription_not_found');
+            $this->session->data['error'] = $this->language->get('text_error');
 
             return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true));
         }
@@ -1102,7 +1102,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         if (!$this->customerOwnsSubscription($subscription_id))
         {
-            $this->session->data['error'] = $this->language->get('error_subscription_not_found');
+            $this->session->data['error'] = $this->language->get('text_error');
 
             return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true));
         }
@@ -1153,7 +1153,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         if (!$this->customerOwnsSubscription($subscription_id))
         {
-            $this->session->data['error'] = $this->language->get('error_subscription_not_found');
+            $this->session->data['error'] = $this->language->get('text_error');
 
             return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true));
         }
