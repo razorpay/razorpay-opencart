@@ -8,7 +8,7 @@
         {% else %}
             <input type="hidden" name="order_id" value="{{ razorpay_order_id }}">
         {% endif %}
-        <input type="hidden" name="image" value="{{ image }}">
+        <input type="hidden" name="image" value="{{ image|e('html_attr') }}">
         <input type="hidden" name="name" value="{{ name }}">
         <input type="hidden" name="description" value="Order # {{ merchant_order_id }}">
 

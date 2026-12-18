@@ -125,13 +125,21 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 				$data['razorpay_key_id'] = $this->config->get('payment_razorpay_key_id');
 			}
 
+			// The key secret is only rendered for users allowed to modify the
+			// extension; view-only admins must not receive it in the page source.
+			$canModify = $this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay');
+
 			if (isset($post['payment_razorpay_key_secret']))
 			{
 			$data['razorpay_key_secret'] = $post['payment_razorpay_key_secret'];
 			}
-			else
+			elseif ($canModify)
 			{
 			$data['razorpay_key_secret'] = $this->config->get('payment_razorpay_key_secret');
+			}
+			else
+			{
+			$data['razorpay_key_secret'] = '';
 			}
 
 			if (isset($post['payment_razorpay_order_status_id']))
@@ -1187,26 +1195,32 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $this->error['plan_desc'] = $this->language->get('error_plan_desc');
         }
 
-        if ((!isset($this->request->get['billing_cycle'])) and
-            ($this->request->post['billing_cycle'] < 1))
+        // Validation must read the submitted POST body. Checking the query
+        // string instead lets a caller bypass these rules by adding
+        // ?billing_cycle=1&billing_amount=1&billing_frequency=1 to the URL,
+        // which allowed zero-amount plans to be created.
+        $billingCycle = (int)($this->request->post['billing_cycle'] ?? 0);
+        $billingAmount = (float)($this->request->post['billing_amount'] ?? 0);
+        $billingFrequency = (int)($this->request->post['billing_frequency'] ?? 0);
+        $planType = (string)($this->request->post['plan_type'] ?? '');
+
+        if ($billingCycle < 1)
         {
             $this->error['billing_cycle'] = $this->language->get('error_billing_cycle');
         }
-        if ((!isset($this->request->get['billing_amount'])) and
-            ($this->request->post['billing_amount'] < 1))
+        if ($billingAmount < 1)
         {
             $this->error['billing_amount'] = $this->language->get('error_billing_amount');
         }
         //validate for daily plan type
-        if ((($this->request->post['plan_type']) =='daily') and
-            ($this->request->post['billing_frequency'] < 7))
+        if (($planType == 'daily') and
+            ($billingFrequency < 7))
         {
             $this->error['billing_frequency'] = $this->language->get('error_billing_frequency_daily');
         }
 
-        if (((!isset($this->request->get['billing_frequency'])) and
-            ($this->request->post['billing_frequency'] < 1) and
-            ($this->request->post['plan_type']) !='daily'))
+        if (($billingFrequency < 1) and
+            ($planType != 'daily'))
         {
             $this->error['billing_frequency'] = $this->language->get('error_billing_frequency');
         }

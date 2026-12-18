@@ -19,6 +19,7 @@ $_['column_subscription_end_at'] = "End Date";
 $_['column_subscription_next_charge_at'] = "Next Charge Date";
 $_['column_id'] = "Id";
 $_['text_error'] = 'The subscription details could not be found!';
+$_['error_subscription_not_found'] = 'The subscription details could not be found!';
 $_['text_heading_title_subscription'] = "Subscription Details";
 $_['text_subscription_detail'] = 'Subscription Payment Details';
 $_['text_order_subscription_id'] = "Subscription Id:";

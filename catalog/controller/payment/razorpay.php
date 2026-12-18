@@ -906,7 +906,11 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         }
 
         $this->load->model('extension/razorpay/payment/razorpay');
-        $recurring_info = $this->model_extension_razorpay_payment_razorpay->getSubscriptionDetails($subscription_id);
+
+        // Ownership check: the query is scoped to the logged-in customer, so a
+        // subscription_id belonging to another customer resolves to empty and
+        // falls through to the not_found page below.
+        $recurring_info = $this->model_extension_razorpay_payment_razorpay->getSubscriptionDetails($subscription_id, (int)$this->customer->getId());
 
         if(isset($this->session->data['error']))
         {
@@ -1042,10 +1046,18 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $subscription_id = 0;
         }
 
+        $this->load->model('extension/razorpay/payment/razorpay');
+
+        if (!$this->customerOwnsSubscription($subscription_id))
+        {
+            $this->session->data['error'] = $this->language->get('error_subscription_not_found');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true));
+        }
+
         try
         {
             $subscriptionData = $this->api->subscription->fetch($subscription_id)->resume(array('pause_at' => 'now'));
-            $this->load->model('extension/razorpay/payment/razorpay');
 
             $this->model_extension_razorpay_payment_razorpay->updateSubscriptionStatus($this->request->get['subscription_id'], $subscriptionData->status);
 
@@ -1086,10 +1098,18 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $subscription_id = 0;
         }
 
-        try 
+        $this->load->model('extension/razorpay/payment/razorpay');
+
+        if (!$this->customerOwnsSubscription($subscription_id))
+        {
+            $this->session->data['error'] = $this->language->get('error_subscription_not_found');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true));
+        }
+
+        try
         {
             $subscriptionData = $this->api->subscription->fetch($subscription_id)->pause(array('pause_at' => 'now'));
-            $this->load->model('extension/razorpay/payment/razorpay');
 
             $this->model_extension_razorpay_payment_razorpay->updateSubscriptionStatus($subscription_id, $subscriptionData->status);
 
@@ -1129,10 +1149,18 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         {
             $subscription_id = 0;
         }
+        $this->load->model('extension/razorpay/payment/razorpay');
+
+        if (!$this->customerOwnsSubscription($subscription_id))
+        {
+            $this->session->data['error'] = $this->language->get('error_subscription_not_found');
+
+            return $this->response->redirect($this->url->link('extension/razorpay/payment/razorpay/subscriptions', '', true));
+        }
+
         try
         {
             $subscriptionData = $this->api->subscription->fetch($subscription_id)->cancel(array('cancel_at_cycle_end'=>0));
-            $this->load->model('extension/razorpay/payment/razorpay');
 
             $this->model_extension_razorpay_payment_razorpay->updateSubscriptionStatus($subscription_id,$subscriptionData->status, "user" );
 
@@ -1299,6 +1327,26 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                 return;
             }
         }
+    }
+
+    /**
+     * A subscription is actionable only if the local record belongs to the
+     * logged-in customer. The Razorpay API holds no per-customer ACL, so the
+     * ownership check must happen before any pause/resume/cancel call.
+     *
+     * @param string $subscriptionId
+     */
+    protected function customerOwnsSubscription($subscriptionId)
+    {
+        if (empty($subscriptionId) === true)
+        {
+            return false;
+        }
+
+        $subscription = $this->model_extension_razorpay_payment_razorpay->getSubscriptionById($subscriptionId);
+
+        return !empty($subscription)
+            && (int)$subscription['opencart_user_id'] === (int)$this->customer->getId();
     }
 
     protected function getKeyValueArray($inputString) {
