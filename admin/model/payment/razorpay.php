@@ -31,20 +31,11 @@ class Razorpay extends \Opencart\System\Engine\Model {
             `plan_trial` decimal(10,0) NOT NULL DEFAULT 0,
             `plan_bill_amount` decimal(10,0) NOT NULL DEFAULT 0,
             `plan_addons` decimal(10,0) NOT NULL DEFAULT 0,
-            `plan_currency` varchar(3) NOT NULL DEFAULT '',
             `plan_status` int(11) NOT NULL DEFAULT 1,
             `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (`entity_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8;"
         );
-
-        // Installs upgrading from a version without the column.
-        $planColumns = $this->db->query("SHOW COLUMNS FROM `".DB_PREFIX."razorpay_plans` LIKE 'plan_currency'");
-
-        if ($planColumns->num_rows === 0)
-        {
-            $this->db->query("ALTER TABLE `".DB_PREFIX."razorpay_plans` ADD `plan_currency` varchar(3) NOT NULL DEFAULT '' AFTER `plan_addons`");
-        }
 
         $this->db->query(
             "CREATE TABLE IF NOT EXISTS `".DB_PREFIX."razorpay_subscriptions` (
@@ -232,7 +223,7 @@ class Razorpay extends \Opencart\System\Engine\Model {
 
     public function addPlan($data, $plan_id)
     {
-        $this->rzpPdo->prepare("INSERT INTO " . DB_PREFIX . "razorpay_plans SET plan_name = :plan_name, plan_desc = :plan_desc, plan_id = :plan_id, opencart_product_id = :product_id, plan_type = :plan_type, plan_frequency = :billing_frequency, plan_bill_cycle = :billing_cycle, plan_trial = :plan_trial, plan_bill_amount = :billing_amount, plan_addons = :plan_addons, plan_currency = :plan_currency, plan_status = :plan_status, created_at = NOW()");
+        $this->rzpPdo->prepare("INSERT INTO " . DB_PREFIX . "razorpay_plans SET plan_name = :plan_name, plan_desc = :plan_desc, plan_id = :plan_id, opencart_product_id = :product_id, plan_type = :plan_type, plan_frequency = :billing_frequency, plan_bill_cycle = :billing_cycle, plan_trial = :plan_trial, plan_bill_amount = :billing_amount, plan_addons = :plan_addons, plan_status = :plan_status, created_at = NOW()");
 
         $this->rzpPdo->bindParam(':plan_name', $this->db->escape($data['plan_name']));
         $this->rzpPdo->bindParam(':plan_desc', $this->db->escape($data['plan_desc']));
@@ -244,10 +235,6 @@ class Razorpay extends \Opencart\System\Engine\Model {
         $this->rzpPdo->bindParam(':plan_trial', $this->db->escape($data['plan_trial']));
         $this->rzpPdo->bindParam(':billing_amount', $this->db->escape($data['billing_amount']));
         $this->rzpPdo->bindParam(':plan_addons', $this->db->escape($data['plan_addons']));
-        // Pin the plan's currency at creation: the plan is created at Razorpay
-        // in the store's default currency, and addons must be billed in the
-        // same currency regardless of the customer's storefront choice.
-        $this->rzpPdo->bindParam(':plan_currency', $this->db->escape((string)$this->config->get('config_currency')));
         $this->rzpPdo->bindParam(':plan_status', (int)$data['plan_status']);
 
         $this->rzpPdo->execute();
