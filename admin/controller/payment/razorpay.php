@@ -480,6 +480,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $data['error_warning'] = $this->error['warning'];
         }
 
+        // Flash set by the permission guards before redirecting here.
+        if (isset($this->session->data['error_warning']) === true)
+        {
+            $data['error_warning'] = $this->session->data['error_warning'];
+
+            unset($this->session->data['error_warning']);
+        }
+
         if (isset($this->session->data['success']) === true)
         {
             $data['success'] = $this->session->data['success'];
@@ -1582,6 +1590,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         if (isset($this->error['warning']) === true)
         {
             $data['error_warning'] = $this->error['warning'];
+        }
+
+        // Flash set by the permission guards before redirecting here.
+        if (isset($this->session->data['error_warning']) === true)
+        {
+            $data['error_warning'] = $this->session->data['error_warning'];
+
+            unset($this->session->data['error_warning']);
         }
 
         if (isset($this->session->data['success']) === true)

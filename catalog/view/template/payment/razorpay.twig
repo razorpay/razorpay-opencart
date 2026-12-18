@@ -69,9 +69,9 @@
                 order_id: "{{ razorpay_order_id }}",
                 currency: "{{ currency_code }}",
                 prefill: {
-                    name: "{{ card_holder_name }}",
-                    email: "{{ email }}",
-                    contact: "{{ phone }}"
+                    name: {{ card_holder_name|json_encode|raw }},
+                    email: {{ email|json_encode|raw }},
+                    contact: {{ phone|json_encode|raw }}
                 },
                 notes: {
                     opencart_order_id: "{{ merchant_order_id }}"
