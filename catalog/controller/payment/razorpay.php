@@ -312,6 +312,9 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             // storefront currency. The plan's currency is fetched from Razorpay
             // (the source of truth) so legacy plans and stores that changed
             // their default currency after creating a plan still bill correctly.
+            // If the currency cannot be confirmed, fail closed: billing the
+            // addon in a guessed currency is worse than not creating the
+            // subscription at all.
             $planCurrency = '';
 
             try
@@ -324,10 +327,17 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                 $this->log->write("Razorpay: could not fetch plan " . $planData['plan_id'] . " for addon currency: {$e->getMessage()}");
             }
 
+            if (empty($planCurrency) === true)
+            {
+                $this->log->write("Order creation failed: could not confirm currency of Razorpay plan " . $planData['plan_id']);
+                echo "<div class='alert alert-danger alert-dismissible'>We could not confirm your subscription plan details. Please try again later or contact the store.</div>";
+                exit;
+            }
+
             $item["item"] = [
                 "name" => "Addon amount",
                 "amount" => (int)(number_format($planData["plan_addons"] * 100, 0, ".", "")),
-                "currency" => !empty($planCurrency) ? $planCurrency : $this->config->get('config_currency'),
+                "currency" => $planCurrency,
                 "description" => "Addon amount"
             ];
             $subscriptionData["addons"][] = $item;
