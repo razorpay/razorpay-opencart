@@ -21,6 +21,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     const SUBSCRIPTION_CHARGED      = 'subscription.charged';
     const WEBHOOK_WAIT_TIME         = 30;
     const HTTP_CONFLICT_STATUS      = 409;
+    const PLAN_CURRENCY_CACHE_TTL   = 86400;
     const CURRENCY_NOT_ALLOWED  = [
         'KWD',
         'OMR',
@@ -317,14 +318,32 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             // subscription at all.
             $planCurrency = '';
 
-            try
+            // Cache the plan's currency so a slow or unavailable Razorpay API is
+            // paid for once per plan instead of on every subscription checkout
+            // (the SDK request has a 60 second timeout).
+            $planCurrencyCacheKey = 'razorpay.plan.currency.' . $planData['plan_id'];
+            $cachedPlanCurrency = $this->cache->get($planCurrencyCacheKey);
+
+            if (is_string($cachedPlanCurrency) === true && $cachedPlanCurrency !== '')
             {
-                $rzpPlan = $this->api->plan->fetch($planData['plan_id'])->toArray();
-                $planCurrency = (string)($rzpPlan['item']['currency'] ?? '');
+                $planCurrency = $cachedPlanCurrency;
             }
-            catch (\Exception $e)
+            else
             {
-                $this->log->write("Razorpay: could not fetch plan " . $planData['plan_id'] . " for addon currency: {$e->getMessage()}");
+                try
+                {
+                    $rzpPlan = $this->api->plan->fetch($planData['plan_id'])->toArray();
+                    $planCurrency = (string)($rzpPlan['item']['currency'] ?? '');
+
+                    if ($planCurrency !== '')
+                    {
+                        $this->cache->set($planCurrencyCacheKey, $planCurrency, self::PLAN_CURRENCY_CACHE_TTL);
+                    }
+                }
+                catch (\Exception $e)
+                {
+                    $this->log->write("Razorpay: could not fetch plan " . $planData['plan_id'] . " for addon currency: {$e->getMessage()}");
+                }
             }
 
             if (empty($planCurrency) === true)
