@@ -78,10 +78,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     exit ;
                 }
 
-                $subscriptionData = $this->get_subscription_order_creation_data($this->session->data['order_id']);
-
                 if(empty($this->session->data["razorpay_subscription_id_" . $this->session->data['order_id']]) === true)
                 {
+                    // Building the creation data (and any blocking plan lookup it
+                    // needs) happens only here, inside the create guard: orders
+                    // that already have a Razorpay subscription id never call it,
+                    // so a plan-API outage cannot lock them out of the payment page.
+                    $subscriptionData = $this->get_subscription_order_creation_data($this->session->data['order_id']);
+
                     $subscription_order = $this->api->subscription->create($subscriptionData['subscriptionData'])->toArray();
 
                     // Save subscription details to DB
@@ -122,7 +126,11 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                         'price'                => array_sum(array_column($subscription_product_data, 'price')),
                         'store_id'             => $this->config->get('config_store_id'),
                         'language'             => $this->config->get('config_language'),
-                        'currency'             => $this->session->data['currency']
+                        // Local record must match what Razorpay actually bills:
+                        // the plan's currency for add-on plans, otherwise the
+                        // order's currency (customer checkout is blocked for
+                        // unsupported currencies above).
+                        'currency'             => !empty($subscriptionData['planCurrency']) ? $subscriptionData['planCurrency'] : $order_info['currency_code']
                     ];
 
                     // Add subscription
@@ -333,11 +341,15 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                 try
                 {
                     $rzpPlan = $this->api->plan->fetch($planData['plan_id'])->toArray();
-                    $planCurrency = (string)($rzpPlan['item']['currency'] ?? '');
+                    $planCurrency = strtoupper(trim((string)($rzpPlan['item']['currency'] ?? '')));
 
-                    if ($planCurrency !== '')
+                    if (preg_match('/^[A-Z]{3}$/', $planCurrency) === 1)
                     {
                         $this->cache->set($planCurrencyCacheKey, $planCurrency, self::PLAN_CURRENCY_CACHE_TTL);
+                    }
+                    else
+                    {
+                        $planCurrency = '';
                     }
                 }
                 catch (\Exception $e)
@@ -349,7 +361,8 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             if (empty($planCurrency) === true)
             {
                 $this->log->write("Order creation failed: could not confirm currency of Razorpay plan " . $planData['plan_id']);
-                echo "<div class='alert alert-danger alert-dismissible'>We could not confirm your subscription plan details. Please try again later or contact the store.</div>";
+                $this->session->data['error'] = $this->language->get('text_plan_currency_error');
+                echo "<div class='alert alert-danger alert-dismissible'>" . $this->language->get('text_plan_currency_error') . "</div>";
                 exit;
             }
 
@@ -361,8 +374,12 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             ];
             $subscriptionData["addons"][] = $item;
         }
+        else
+        {
+            $planCurrency = '';
+        }
 
-        return ["subscriptionData" => $subscriptionData, "planData" => $planData];
+        return ["subscriptionData" => $subscriptionData, "planData" => $planData, "planCurrency" => $planCurrency];
     }
 
     public function callback()
