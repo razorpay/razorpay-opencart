@@ -22,6 +22,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     const WEBHOOK_WAIT_TIME         = 30;
     const HTTP_CONFLICT_STATUS      = 409;
     const PLAN_CURRENCY_CACHE_TTL   = 86400;
+    const PLAN_CURRENCY_FAILURE_CACHE_TTL = 300;
     const CURRENCY_NOT_ALLOWED  = [
         'KWD',
         'OMR',
@@ -129,7 +130,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                         'price'                => array_sum(array_column($subscription_product_data, 'price')),
                         'store_id'             => $this->config->get('config_store_id'),
                         'language'             => $this->config->get('config_language'),
-                        // Plan currency when known; legacy plans keep the order currency.
                         'currency'             => $subscriptionCurrency
                     ];
 
@@ -372,6 +372,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             return $cachedPlanCurrency;
         }
 
+        // A plan that just failed is not looked up again on every attempt, so a
+        // deleted plan or an API outage cannot turn the payment page into a
+        // request amplifier against the merchant's Razorpay account.
+        if ($this->cache->get($planCurrencyCacheKey . '.failed'))
+        {
+            $this->planCurrencyUnavailable($planData['plan_id']);
+        }
+
         try
         {
             $rzpPlan = $this->api->plan->fetch($planData['plan_id'])->toArray();
@@ -389,7 +397,18 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $this->log->write("Razorpay: could not fetch plan " . $planData['plan_id'] . " for addon currency: {$e->getMessage()}");
         }
 
-        $this->log->write("Order creation failed: could not confirm currency of Razorpay plan " . $planData['plan_id']);
+        $this->cache->set($planCurrencyCacheKey . '.failed', '1', self::PLAN_CURRENCY_FAILURE_CACHE_TTL);
+
+        $this->planCurrencyUnavailable($planData['plan_id']);
+    }
+
+    /**
+     * Stops the checkout when the plan's currency cannot be established, so an
+     * add-on is never billed in a currency the shopper can influence.
+     */
+    private function planCurrencyUnavailable($planId)
+    {
+        $this->log->write("Order creation failed: could not confirm currency of Razorpay plan " . $planId);
         echo "<div class='alert alert-danger alert-dismissible'>" . $this->language->get('text_plan_currency_error') . "</div>";
         exit;
     }

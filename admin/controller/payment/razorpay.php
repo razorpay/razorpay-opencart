@@ -9,6 +9,12 @@ use Razorpay\Api\Errors;
 use Opencart\Admin\Controller\Extension\Razorpay\Payment\CreateWebhook;
 
 class Razorpay extends \Opencart\System\Engine\Controller {
+	// Number of Razorpay plan lookups a single admin page render may make.
+	private const PLAN_CURRENCY_MAX_BACKFILL_LOOKUPS = 5;
+
+	// How long a failed plan-currency lookup is remembered before it is retried.
+	private const PLAN_CURRENCY_FAILURE_CACHE_TTL = 600;
+
 	private $webhookUrl    = '';
 
 	private $error = [];
@@ -1578,7 +1584,12 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         $results = $this->model_extension_razorpay_payment_razorpay->getPlans($filter_data);
 
-        $this->backfillPlanCurrencies($results);
+        // Backfilling writes to the plans table, so it needs modify permission
+        // and must not run for read-only admin sessions.
+        if ($this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+        {
+            $this->backfillPlanCurrencies($results);
+        }
 
         foreach ($results as $result)
         {
@@ -1739,17 +1750,17 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
 
     /**
-     * Converts a Razorpay amount (minor units) into the currency's major unit
-     * using the currency's configured decimal places.
+     * Converts a Razorpay amount (minor units) into the currency's major unit.
+     * Returns '--' when the currency's decimal places are unknown, because
+     * guessing them would display a wrong amount.
      */
     private function fromMinorUnits($amount, $currencyCode)
     {
         $decimalPlace = $this->model_extension_razorpay_payment_razorpay->getCurrencyDecimalPlace($currencyCode);
 
-        // Razorpay's own default is two decimal places when the currency is unknown.
         if ($decimalPlace === null)
         {
-            $decimalPlace = 2;
+            return '--';
         }
 
         return round((float)$amount / pow(10, $decimalPlace), $decimalPlace);
@@ -1758,10 +1769,25 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     private function backfillPlanCurrencies($plans)
     {
         $api = null;
+        $lookups = 0;
 
         foreach ($plans as $plan)
         {
             if (empty($plan['plan_addons']) || !empty($plan['plan_currency']))
+            {
+                continue;
+            }
+
+            // Bound the work a single page render can do: each lookup is a
+            // blocking Razorpay call with a 60 second timeout.
+            if ($lookups >= self::PLAN_CURRENCY_MAX_BACKFILL_LOOKUPS)
+            {
+                break;
+            }
+
+            $failureCacheKey = 'razorpay.plan.currency.failed.' . $plan['plan_id'];
+
+            if ($this->cache->get($failureCacheKey))
             {
                 continue;
             }
@@ -1773,6 +1799,8 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     $api = $this->getApiIntance();
                 }
 
+                $lookups++;
+
                 $rzpPlan = $api->plan->fetch($plan['plan_id'])->toArray();
                 $currency = strtoupper(trim((string)($rzpPlan['item']['currency'] ?? '')));
 
@@ -1783,6 +1811,10 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             }
             catch (\Exception $e)
             {
+                // Remember the failure for a while so a broken or deleted plan
+                // is not fetched again on every page load.
+                $this->cache->set($failureCacheKey, '1', self::PLAN_CURRENCY_FAILURE_CACHE_TTL);
+
                 $this->log->write("Razorpay: could not backfill currency for plan " . $plan['plan_id'] . ": {$e->getMessage()}");
             }
         }
