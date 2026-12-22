@@ -9,12 +9,6 @@ use Razorpay\Api\Errors;
 use Opencart\Admin\Controller\Extension\Razorpay\Payment\CreateWebhook;
 
 class Razorpay extends \Opencart\System\Engine\Controller {
-	// Number of Razorpay plan lookups a single admin page render may make.
-	private const PLAN_CURRENCY_MAX_BACKFILL_LOOKUPS = 5;
-
-	// How long a failed plan-currency lookup is remembered before it is retried.
-	private const PLAN_CURRENCY_FAILURE_CACHE_TTL = 600;
-
 	private $webhookUrl    = '';
 
 	private $error = [];
@@ -917,24 +911,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $data['invoiceDetails'] = array();
             $data['invoiceResult'] = $invoiceResult = $api->invoice->all(["subscription_id"=>$results['subscription_id']]);
 
-            $data['next_due_amount'] = '--';
-
-            if (isset($invoiceResult['items'][0]['line_items'][0]['net_amount']))
-            {
-                $nextDueCurrency = isset($invoiceResult['items'][0]['currency']) ? $invoiceResult['items'][0]['currency'] : '';
-                $data['next_due_amount'] = $this->fromMinorUnits($invoiceResult['items'][0]['line_items'][0]['net_amount'], $nextDueCurrency);
-            }
-
             foreach ($invoiceResult['items'] as $result)
             {
-                $invoiceCurrency = isset($result['currency']) ? $result['currency'] : '';
-
                 $data['invoiceDetails'][] = [
                     'id'                => $result['id'],
-                    'recurring_amt'     => $this->fromMinorUnits($result['line_items'][0]['net_amount'], $invoiceCurrency),
-                    'addons'            => $this->fromMinorUnits($result['line_items'][0]['unit_amount'], $invoiceCurrency),
+                    'recurring_amt'     => $result['line_items'][0]['net_amount']/100,
+                    'addons'            => $result['line_items'][0]['unit_amount']/100,
                     'status'            => ucfirst($result['status']),
-                    'total_amt'         => $this->fromMinorUnits($result['amount'], $invoiceCurrency),
+                    'total_amt'         => $result['amount']/100,
                     'date'              => date('M d, Y', $result['billing_start']),
                     'short_url'         => $result['short_url']
                 ];
@@ -1362,8 +1346,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $this->load->model('customer/customer_group');
 
             $data['customer_group_id'] =  $this->config->get('config_customer_group_id');
-            $currency = strtoupper(trim((string)$this->config->get('config_currency')));
-            $currencyDecimalPlace = $this->model_extension_razorpay_payment_razorpay->getCurrencyDecimalPlace($currency);
+            $currency = $this->config->get('config_currency');
 
             //check subscription status
             if($subscription_status === '0')
@@ -1374,16 +1357,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             }
             else
             {
-                if ($currencyDecimalPlace === null)
-                {
-                    $this->error['warning'] = sprintf($this->language->get('text_currency_not_configured'), $currency);
-                    $this->getForm();
-
-                    return;
-                }
-
-                $currencyMultiplier = pow(10, $currencyDecimalPlace);
-
                 try
                 {
                     // Make sure the local table can store the plan currency before
@@ -1409,7 +1382,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     $plan_data =  array(
                         'period' => $planType,
                         'interval' => $frequency,
-                        'item' => array('name' => $planName, 'description' => $planDesc, 'amount' => (int)round((float)$amount * $currencyMultiplier), 'currency' => $currency),
+                        'item' => array('name' => $planName, 'description' => $planDesc, 'amount' => $amount * 100, 'currency' => $currency),
                         'notes'=> array('trial'=> 'test', 'Addons'=> 'addons')
                     );
                     $razorpay_plan = $api->plan->create($plan_data);
@@ -1584,13 +1557,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         $results = $this->model_extension_razorpay_payment_razorpay->getPlans($filter_data);
 
-        // Backfilling writes to the plans table, so it needs modify permission
-        // and must not run for read-only admin sessions.
-        if ($this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
-        {
-            $this->backfillPlanCurrencies($results);
-        }
-
         foreach ($results as $result)
         {
             $data['plans'][] = [
@@ -1746,92 +1712,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         $data['footer'] = $this->load->controller('common/footer');
 
         $this->response->setOutput($this->load->view('extension/razorpay/payment/razorpay_subscription/razorpay_plan_list', $data));
-    }
-
-
-    /**
-     * Converts a Razorpay amount (minor units) into the currency's major unit.
-     * Returns '--' when the currency's decimal places are unknown, because
-     * guessing them would display a wrong amount.
-     */
-    private function fromMinorUnits($amount, $currencyCode)
-    {
-        $decimalPlace = $this->model_extension_razorpay_payment_razorpay->getCurrencyDecimalPlace($currencyCode);
-
-        if ($decimalPlace === null)
-        {
-            return '--';
-        }
-
-        return round((float)$amount / pow(10, $decimalPlace), $decimalPlace);
-    }
-
-    private function backfillPlanCurrencies($plans)
-    {
-        $api = null;
-        $lookups = 0;
-        $seenPlanIds = [];
-
-        foreach ($plans as $plan)
-        {
-            if (empty($plan['plan_addons']) || !empty($plan['plan_currency']))
-            {
-                continue;
-            }
-
-            // getPlans() joins product_description, so the same plan can appear
-            // once per language. Only handle each plan once.
-            if (isset($seenPlanIds[$plan['plan_id']]))
-            {
-                continue;
-            }
-
-            $seenPlanIds[$plan['plan_id']] = true;
-
-            // Bound the work a single page render can do: each lookup is a
-            // blocking Razorpay call with a 60 second timeout.
-            if ($lookups >= self::PLAN_CURRENCY_MAX_BACKFILL_LOOKUPS)
-            {
-                break;
-            }
-
-            $failureCacheKey = 'razorpay.plan.currency.miss.' . $plan['plan_id'];
-
-            // OpenCart 4.0's file cache ignores the TTL, so the expiry is kept in
-            // the value and checked here.
-            $failedAt = $this->cache->get($failureCacheKey);
-
-            if (is_numeric($failedAt) and (time() - (int)$failedAt) < self::PLAN_CURRENCY_FAILURE_CACHE_TTL)
-            {
-                continue;
-            }
-
-            try
-            {
-                if ($api === null)
-                {
-                    $api = $this->getApiIntance();
-                }
-
-                $lookups++;
-
-                $rzpPlan = $api->plan->fetch($plan['plan_id'])->toArray();
-                $currency = strtoupper(trim((string)($rzpPlan['item']['currency'] ?? '')));
-
-                if (preg_match('/^[A-Z]{3}$/', $currency) === 1)
-                {
-                    $this->model_extension_razorpay_payment_razorpay->updatePlanCurrency((int)$plan['entity_id'], $currency);
-                }
-            }
-            catch (\Exception $e)
-            {
-                // Remember the failure for a while so a broken or deleted plan
-                // is not fetched again on every page load.
-                $this->cache->set($failureCacheKey, (string)time(), self::PLAN_CURRENCY_FAILURE_CACHE_TTL);
-
-                $this->log->write("Razorpay: could not backfill currency for plan " . $plan['plan_id'] . ": {$e->getMessage()}");
-            }
-        }
     }
 
     //for status change

@@ -114,32 +114,6 @@ class Razorpay extends \Opencart\System\Engine\Model {
         return is_object($columns) and !empty($columns->num_rows);
     }
 
-    /**
-     * Number of decimal places OpenCart has configured for a currency, or null
-     * when the currency is not configured at all. Razorpay amounts are sent in
-     * the currency's minor unit, so a wrong answer changes the amount charged.
-     */
-    public function getCurrencyDecimalPlace($currencyCode)
-    {
-        $currencyCode = strtoupper(trim((string)$currencyCode));
-
-        if (preg_match('/^[A-Z]{3}$/', $currencyCode) !== 1)
-        {
-            return null;
-        }
-
-        $query = $this->db->query("SELECT `decimal_place` FROM `" . DB_PREFIX . "currency` WHERE `code` = '" . $this->db->escape($currencyCode) . "'");
-
-        if (!is_object($query) or empty($query->num_rows))
-        {
-            return null;
-        }
-
-        $decimalPlace = (int)$query->row['decimal_place'];
-
-        return ($decimalPlace >= 0 and $decimalPlace <= 4) ? $decimalPlace : null;
-    }
-
     public function dropTables()
     {
         $this->rzpPdo->prepare("DROP TABLE IF EXISTS `" . DB_PREFIX . "razorpay_plans`");
@@ -326,22 +300,6 @@ class Razorpay extends \Opencart\System\Engine\Model {
         $this->rzpPdo->execute();
 
         return $this->rzpPdo->getLastId();
-    }
-
-    public function updatePlanCurrency($entity_id, $plan_currency)
-    {
-        $this->ensurePlanCurrencyColumn();
-        $plan_currency = strtoupper(trim((string)$plan_currency));
-
-        if (preg_match('/^[A-Z]{3}$/', $plan_currency) !== 1)
-        {
-            return;
-        }
-
-        $this->rzpPdo->prepare("UPDATE " . DB_PREFIX . "razorpay_plans SET plan_currency = :plan_currency WHERE entity_id = :entity_id");
-        $this->rzpPdo->bindParam(':plan_currency', $plan_currency);
-        $this->rzpPdo->bindParam(':entity_id', (int)$entity_id);
-        $this->rzpPdo->execute();
     }
 
     public function enablePlan($entity_id)

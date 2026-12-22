@@ -79,24 +79,18 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     exit ;
                 }
 
-                // Guard on the same session key that is written below, so a
-                // re-render of the payment page reuses the subscription that was
-                // already created for this order instead of creating another one.
-                $subscriptionSessionKey = "razorpay_subscription_order_id_" . $this->session->data['order_id'];
+                $subscriptionData = $this->get_subscription_order_creation_data($this->session->data['order_id']);
 
-                if(empty($this->session->data[$subscriptionSessionKey]) === true)
+                if(empty($this->session->data["razorpay_subscription_id_" . $this->session->data['order_id']]) === true)
                 {
-                    // Building the creation data (and any blocking plan lookup it
-                    // needs) happens only here, inside the create guard: orders
-                    // that already have a Razorpay subscription id never call it,
-                    // so a plan-API outage cannot lock them out of the payment page.
-                    $subscriptionData = $this->get_subscription_order_creation_data($this->session->data['order_id']);
-
                     $subscription_order = $this->api->subscription->create($subscriptionData['subscriptionData'])->toArray();
 
                     // Save subscription details to DB
                     $this->model_extension_razorpay_payment_razorpay->saveSubscriptionDetails($subscription_order, $subscriptionData["planData"], $subscriptionData['subscriptionData']['customer_id'], $this->session->data['order_id']);
 
+                    $this->session->data["razorpay_subscription_order_id_" . $this->session->data['order_id']] = $subscription_order['id'];
+                    $data['razorpay_order_id'] = $this->session->data["razorpay_subscription_order_id_" . $this->session->data['order_id']];
+                    $data['is_subscription'] = "true";
                     $cartDetails = $this->cart->getProducts();
 
                     $cart_id = array_key_first($cartDetails);
@@ -129,24 +123,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                         'price'                => array_sum(array_column($subscription_product_data, 'price')),
                         'store_id'             => $this->config->get('config_store_id'),
                         'language'             => $this->config->get('config_language'),
-                        // Matches the store-currency price and trial_price stored
-                        // alongside it; the add-on is billed separately in the
-                        // plan currency.
-                        'currency'             => $order_info['currency_code']
+                        'currency'             => $this->session->data['currency']
                     ];
 
                     // Add subscription
                     $subscription_id = $this->model_checkout_subscription->addSubscription(array_merge($order_subscription_info, $cartDetails[$cart_id], $order_info, $subscription_data));
 
-                    // Only remember the subscription once it is also stored locally,
-                    // so a re-render cannot skip the local insert for a paid order.
-                    $this->session->data[$subscriptionSessionKey] = $subscription_order['id'];
-
                     $this->log->write("RZP subscriptionID (:" . $subscription_order['id'] . ") created for Opencart OrderID (:" . $this->session->data['order_id'] . ")");
                 }
-
-                $data['razorpay_order_id'] = $this->session->data[$subscriptionSessionKey];
-                $data['is_subscription'] = "true";
 
             }
             else
@@ -325,21 +309,12 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         if ($planData['plan_addons'])
         {
             // The add-on currency is trusted only from the locally stored plan
-            // or a validated Razorpay plan response, never storefront state.
+            // or a validated Razorpay plan response, never from storefront state.
             $planCurrency = $this->resolvePlanCurrency($planData);
-
-            if (!$this->currency->has($planCurrency))
-            {
-                $this->log->write("Order creation failed: unsupported plan currency " . $planCurrency);
-                echo "<div class='alert alert-danger alert-dismissible'>" . $this->language->get('text_plan_currency_error') . "</div>";
-                exit;
-            }
-
-            $decimalPlace = $this->currency->getDecimalPlace($planCurrency);
 
             $item["item"] = [
                 "name" => "Addon amount",
-                "amount" => (int)round((float)$planData["plan_addons"] * pow(10, $decimalPlace)),
+                "amount" => (int)(number_format($planData["plan_addons"] * 100, 0, ".", "")),
                 "currency" => $planCurrency,
                 "description" => "Addon amount"
             ];
@@ -349,6 +324,12 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         return ["subscriptionData" => $subscriptionData, "planData" => $planData];
     }
 
+    /**
+     * The currency the plan itself bills in. Taken from the plan row written when
+     * the plan was created, or from the Razorpay plan API when the plan predates
+     * that column. The storefront session currency is never used: the shopper
+     * controls it.
+     */
     private function resolvePlanCurrency($planData)
     {
         $planCurrency = strtoupper(trim((string)($planData['plan_currency'] ?? '')));
@@ -358,9 +339,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             return $planCurrency;
         }
 
-        // Plans created before plan_currency existed have no stored currency.
-        // Ask Razorpay for the plan's own currency and cache the answer; the
-        // storefront session currency is customer-controlled and never used.
         $planCurrencyCacheKey = 'razorpay.plan.currency.' . $planData['plan_id'];
         $cachedPlanCurrency = $this->cache->get($planCurrencyCacheKey);
         $cachedPlanCurrency = is_string($cachedPlanCurrency) ? strtoupper(trim($cachedPlanCurrency)) : '';
