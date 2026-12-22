@@ -1487,6 +1487,8 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         $results = $this->model_extension_razorpay_payment_razorpay->getPlans($filter_data);
 
+        $this->backfillPlanCurrencies($results);
+
         foreach ($results as $result)
         {
             $data['plans'][] = [
@@ -1634,6 +1636,40 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         $data['footer'] = $this->load->controller('common/footer');
 
         $this->response->setOutput($this->load->view('extension/razorpay/payment/razorpay_subscription/razorpay_plan_list', $data));
+    }
+
+
+    private function backfillPlanCurrencies($plans)
+    {
+        $api = null;
+
+        foreach ($plans as $plan)
+        {
+            if (empty($plan['plan_addons']) || !empty($plan['plan_currency']))
+            {
+                continue;
+            }
+
+            try
+            {
+                if ($api === null)
+                {
+                    $api = $this->getApiIntance();
+                }
+
+                $rzpPlan = $api->plan->fetch($plan['plan_id'])->toArray();
+                $currency = strtoupper(trim((string)($rzpPlan['item']['currency'] ?? '')));
+
+                if (preg_match('/^[A-Z]{3}$/', $currency) === 1)
+                {
+                    $this->model_extension_razorpay_payment_razorpay->updatePlanCurrency((int)$plan['entity_id'], $currency);
+                }
+            }
+            catch (\Exception $e)
+            {
+                $this->log->write("Razorpay: could not backfill currency for plan " . $plan['plan_id'] . ": {$e->getMessage()}");
+            }
+        }
     }
 
     //for status change

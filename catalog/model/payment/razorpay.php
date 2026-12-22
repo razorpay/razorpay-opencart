@@ -9,7 +9,6 @@ if(class_exists('mPDO')  === false)
 }
 
 class Razorpay extends \Opencart\System\Engine\Model {
-    private $planCurrencyColumnEnsured = false;
 
 	const RECURRING_ACTIVE      = 1;
     const RECURRING_INACTIVE    = 2;
@@ -29,24 +28,6 @@ class Razorpay extends \Opencart\System\Engine\Model {
     {
         parent::__construct($registry);
         $this->rzpPdo = new mPDO(DB_HOSTNAME, DB_USERNAME, DB_PASSWORD, DB_DATABASE);
-    }
-
-    private function ensurePlanCurrencyColumn()
-    {
-        if ($this->planCurrencyColumnEnsured === true)
-        {
-            return;
-        }
-
-        $table = DB_PREFIX . "razorpay_plans";
-        $columns = $this->db->query("SHOW COLUMNS FROM `" . $table . "` LIKE 'plan_currency'");
-
-        if (!$columns->num_rows)
-        {
-            $this->db->query("ALTER TABLE `" . $table . "` ADD `plan_currency` varchar(3) NOT NULL DEFAULT '' AFTER `plan_id`");
-        }
-
-        $this->planCurrencyColumnEnsured = true;
     }
 
 	public function getMethods($address)
@@ -329,7 +310,6 @@ class Razorpay extends \Opencart\System\Engine\Model {
 
     public function updatePlanCurrency($entity_id, $plan_currency)
     {
-        $this->ensurePlanCurrencyColumn();
         $plan_currency = strtoupper(trim((string)$plan_currency));
 
         if (preg_match('/^[A-Z]{3}$/', $plan_currency) !== 1)
