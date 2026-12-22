@@ -555,9 +555,9 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $url .= '&filter_plan_name=' . urlencode($this->request->get['filter_plan_name']);
         }
 
-        if (isset($this->request->get['filter_plan_status']) === true)
+        if (isset($this->request->get['filter_subscription_status']) === true)
         {
-            $url .= '&filter_plan_status=' . urlencode($this->request->get['filter_plan_status']);
+            $url .= '&filter_subscription_status=' . urlencode($this->request->get['filter_subscription_status']);
         }
 
         if (isset($this->request->get['filter_date_created']) === true)
@@ -1480,7 +1480,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         if (isset($this->request->get['filter_plan_name']) === true)
         {
-            $url .= '&filter_plan_name=' . urlencode($this->request->get['filter_plan_name']);
+            $url .= '&filter_plan_name=' . urlencode(htmlspecialchars_decode($this->request->get['filter_plan_name'], ENT_COMPAT));
         }
 
         if (isset($this->request->get['filter_plan_status']) === true)
@@ -1644,7 +1644,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         if (isset($this->request->get['filter_plan_name']) === true)
         {
-            $url .= '&filter_plan_name=' . urlencode($this->request->get['filter_plan_name']);
+            $url .= '&filter_plan_name=' . urlencode(htmlspecialchars_decode($this->request->get['filter_plan_name'], ENT_COMPAT));
         }
 
         if (isset($this->request->get['filter_plan_status']) === true)
