@@ -9,6 +9,12 @@ use Razorpay\Api\Errors;
 use Opencart\Admin\Controller\Extension\Razorpay\Payment\CreateWebhook;
 
 class Razorpay extends \Opencart\System\Engine\Controller {
+	// Number of Razorpay plan lookups a single admin page render may make.
+	private const PLAN_CURRENCY_MAX_BACKFILL_LOOKUPS = 5;
+
+	// How long a failed plan-currency lookup is remembered before it is retried.
+	private const PLAN_CURRENCY_FAILURE_CACHE_TTL = 600;
+
 	private $webhookUrl    = '';
 
 	private $error = [];
@@ -1557,6 +1563,14 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         $results = $this->model_extension_razorpay_payment_razorpay->getPlans($filter_data);
 
+        // Backfilling writes to the plans table, so it needs modify permission.
+        // It gives legacy plans (created before plan_currency existed) an exit
+        // ramp: without it their add-ons depend on the plan API forever.
+        if ($this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+        {
+            $this->backfillPlanCurrencies($results);
+        }
+
         foreach ($results as $result)
         {
             $data['plans'][] = [
@@ -1712,6 +1726,75 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         $data['footer'] = $this->load->controller('common/footer');
 
         $this->response->setOutput($this->load->view('extension/razorpay/payment/razorpay_subscription/razorpay_plan_list', $data));
+    }
+
+    /**
+     * Fills in plan_currency for plans created before the column existed, so
+     * their add-ons do not depend on the Razorpay plan API on every cache cycle.
+     * Bounded: a page load does at most PLAN_CURRENCY_MAX_BACKFILL_LOOKUPS calls,
+     * each plan is handled once, and a failure is remembered for a while.
+     */
+    private function backfillPlanCurrencies($plans)
+    {
+        $api = null;
+        $lookups = 0;
+        $seenPlanIds = [];
+
+        foreach ($plans as $plan)
+        {
+            if (empty($plan['plan_addons']) || !empty($plan['plan_currency']))
+            {
+                continue;
+            }
+
+            // getPlans() joins product_description, so the same plan can appear
+            // once per language. Only handle each plan once.
+            if (isset($seenPlanIds[$plan['plan_id']]))
+            {
+                continue;
+            }
+
+            $seenPlanIds[$plan['plan_id']] = true;
+
+            if ($lookups >= self::PLAN_CURRENCY_MAX_BACKFILL_LOOKUPS)
+            {
+                break;
+            }
+
+            // OpenCart 4.0's file cache ignores the TTL, so the expiry is kept in
+            // the value and checked here.
+            $failureCacheKey = 'razorpay.plan.currency.miss.' . $plan['plan_id'];
+            $failedAt = $this->cache->get($failureCacheKey);
+
+            if (is_numeric($failedAt) and (time() - (int)$failedAt) < self::PLAN_CURRENCY_FAILURE_CACHE_TTL)
+            {
+                continue;
+            }
+
+            try
+            {
+                if ($api === null)
+                {
+                    $api = $this->getApiIntance();
+                }
+
+                $lookups++;
+
+                $rzpPlan = $api->plan->fetch($plan['plan_id'])->toArray();
+                $currency = strtoupper(trim((string)($rzpPlan['item']['currency'] ?? '')));
+
+                if (preg_match('/^[A-Z]{3}$/', $currency) === 1)
+                {
+                    $this->model_extension_razorpay_payment_razorpay->updatePlanCurrency((int)$plan['entity_id'], $currency);
+                }
+            }
+            catch (\Exception $e)
+            {
+                $this->cache->set($failureCacheKey, (string)time(), self::PLAN_CURRENCY_FAILURE_CACHE_TTL);
+
+                $this->log->write("Razorpay: could not backfill currency for plan " . $plan['plan_id'] . ": {$e->getMessage()}");
+            }
+        }
     }
 
     //for status change

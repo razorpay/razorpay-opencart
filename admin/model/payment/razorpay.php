@@ -99,6 +99,15 @@ class Razorpay extends \Opencart\System\Engine\Model {
         }
         catch (\Exception $e)
         {
+            // A concurrent request may have added the column between the probe
+            // and the ALTER, which fails with "duplicate column".
+            if ($this->planCurrencyColumnExists($table))
+            {
+                $this->planCurrencyColumnState = true;
+
+                return;
+            }
+
             $this->planCurrencyColumnState = false;
 
             throw $e;
@@ -300,6 +309,22 @@ class Razorpay extends \Opencart\System\Engine\Model {
         $this->rzpPdo->execute();
 
         return $this->rzpPdo->getLastId();
+    }
+
+    public function updatePlanCurrency($entity_id, $plan_currency)
+    {
+        $this->ensurePlanCurrencyColumn();
+        $plan_currency = strtoupper(trim((string)$plan_currency));
+
+        if (preg_match('/^[A-Z]{3}$/', $plan_currency) !== 1)
+        {
+            return;
+        }
+
+        $this->rzpPdo->prepare("UPDATE " . DB_PREFIX . "razorpay_plans SET plan_currency = :plan_currency WHERE entity_id = :entity_id");
+        $this->rzpPdo->bindParam(':plan_currency', $plan_currency);
+        $this->rzpPdo->bindParam(':entity_id', (int)$entity_id);
+        $this->rzpPdo->execute();
     }
 
     public function enablePlan($entity_id)
