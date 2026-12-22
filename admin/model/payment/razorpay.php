@@ -68,7 +68,7 @@ class Razorpay extends \Opencart\System\Engine\Model {
         );
     }
 
-    private function ensurePlanCurrencyColumn()
+    public function ensurePlanCurrencyColumn()
     {
         if ($this->planCurrencyColumnEnsured === true)
         {

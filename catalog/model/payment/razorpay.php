@@ -9,7 +9,6 @@ if(class_exists('mPDO')  === false)
 }
 
 class Razorpay extends \Opencart\System\Engine\Model {
-
 	const RECURRING_ACTIVE      = 1;
     const RECURRING_INACTIVE    = 2;
     const RECURRING_CANCELLED   = 3;
@@ -227,10 +226,13 @@ class Razorpay extends \Opencart\System\Engine\Model {
         return $query->rows;
     }	
 
-	public function getSubscriptionDetails($subscriptionId)
+	public function getSubscriptionDetails($subscriptionId, $customerId)
     {
-        $this->rzpPdo->prepare("SELECT rs.*, pd.name AS productName, rpln.plan_name, rpln.plan_type, rpln.plan_id FROM " . DB_PREFIX . "razorpay_subscriptions rs LEFT JOIN " . DB_PREFIX . "razorpay_plans rpln on rs.plan_entity_id = rpln.entity_id  LEFT JOIN " . DB_PREFIX . "product_description pd on pd.product_id = rs.product_id WHERE `subscription_id` = :subscriptionId");
+        // Scoped to the requesting customer: without the opencart_user_id match
+        // any logged-in customer could read another customer's subscription.
+        $this->rzpPdo->prepare("SELECT rs.*, pd.name AS productName, rpln.plan_name, rpln.plan_type, rpln.plan_id FROM " . DB_PREFIX . "razorpay_subscriptions rs LEFT JOIN " . DB_PREFIX . "razorpay_plans rpln on rs.plan_entity_id = rpln.entity_id  LEFT JOIN " . DB_PREFIX . "product_description pd on pd.product_id = rs.product_id WHERE `subscription_id` = :subscriptionId AND rs.opencart_user_id = :opencart_user_id");
         $this->rzpPdo->bindParam(':subscriptionId', $this->db->escape($subscriptionId));
+        $this->rzpPdo->bindParam(':opencart_user_id', (int)$customerId);
         $query = $this->rzpPdo->execute();
 
         return $query->row;
