@@ -1770,6 +1770,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     {
         $api = null;
         $lookups = 0;
+        $seenPlanIds = [];
 
         foreach ($plans as $plan)
         {
@@ -1778,6 +1779,15 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                 continue;
             }
 
+            // getPlans() joins product_description, so the same plan can appear
+            // once per language. Only handle each plan once.
+            if (isset($seenPlanIds[$plan['plan_id']]))
+            {
+                continue;
+            }
+
+            $seenPlanIds[$plan['plan_id']] = true;
+
             // Bound the work a single page render can do: each lookup is a
             // blocking Razorpay call with a 60 second timeout.
             if ($lookups >= self::PLAN_CURRENCY_MAX_BACKFILL_LOOKUPS)
@@ -1785,9 +1795,13 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                 break;
             }
 
-            $failureCacheKey = 'razorpay.plan.currency.failed.' . $plan['plan_id'];
+            $failureCacheKey = 'razorpay.plan.currency.miss.' . $plan['plan_id'];
 
-            if ($this->cache->get($failureCacheKey))
+            // OpenCart 4.0's file cache ignores the TTL, so the expiry is kept in
+            // the value and checked here.
+            $failedAt = $this->cache->get($failureCacheKey);
+
+            if (is_numeric($failedAt) and (time() - (int)$failedAt) < self::PLAN_CURRENCY_FAILURE_CACHE_TTL)
             {
                 continue;
             }
@@ -1813,7 +1827,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             {
                 // Remember the failure for a while so a broken or deleted plan
                 // is not fetched again on every page load.
-                $this->cache->set($failureCacheKey, '1', self::PLAN_CURRENCY_FAILURE_CACHE_TTL);
+                $this->cache->set($failureCacheKey, (string)time(), self::PLAN_CURRENCY_FAILURE_CACHE_TTL);
 
                 $this->log->write("Razorpay: could not backfill currency for plan " . $plan['plan_id'] . ": {$e->getMessage()}");
             }

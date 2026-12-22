@@ -123,14 +123,16 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                         ];
                     }
 
-                    $subscriptionCurrency = !empty($subscriptionData['planCurrency']) ? $subscriptionData['planCurrency'] : $order_info['currency_code'];
                     $subscription_data = [
                         'subscription_product' => $subscription_product_data,
                         'trial_price'          => array_sum(array_column($subscription_product_data, 'trial_price')),
                         'price'                => array_sum(array_column($subscription_product_data, 'price')),
                         'store_id'             => $this->config->get('config_store_id'),
                         'language'             => $this->config->get('config_language'),
-                        'currency'             => $subscriptionCurrency
+                        // Matches the store-currency price and trial_price stored
+                        // alongside it; the add-on is billed separately in the
+                        // plan currency.
+                        'currency'             => $order_info['currency_code']
                     ];
 
                     // Add subscription
@@ -320,10 +322,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $subscriptionData["start_at"] = strtotime("+{$planData['plan_trial']} days");
         }
 
-        // The plan's own currency, when known locally. Nothing here is read from
-        // the storefront session, which the shopper controls.
-        $planCurrency = strtoupper(trim((string)($planData['plan_currency'] ?? '')));
-
         if ($planData['plan_addons'])
         {
             // The add-on currency is trusted only from the locally stored plan
@@ -348,7 +346,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $subscriptionData["addons"][] = $item;
         }
 
-        return ["subscriptionData" => $subscriptionData, "planData" => $planData, "planCurrency" => $planCurrency];
+        return ["subscriptionData" => $subscriptionData, "planData" => $planData];
     }
 
     private function resolvePlanCurrency($planData)
@@ -374,8 +372,12 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         // A plan that just failed is not looked up again on every attempt, so a
         // deleted plan or an API outage cannot turn the payment page into a
-        // request amplifier against the merchant's Razorpay account.
-        if ($this->cache->get($planCurrencyCacheKey . '.failed'))
+        // request amplifier against the merchant's Razorpay account. The time is
+        // stored in the value because OpenCart 4.0's file cache ignores the TTL.
+        $failureCacheKey = 'razorpay.plan.currency.miss.' . $planData['plan_id'];
+        $failedAt = $this->cache->get($failureCacheKey);
+
+        if (is_numeric($failedAt) and (time() - (int)$failedAt) < self::PLAN_CURRENCY_FAILURE_CACHE_TTL)
         {
             $this->planCurrencyUnavailable($planData['plan_id']);
         }
@@ -397,7 +399,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $this->log->write("Razorpay: could not fetch plan " . $planData['plan_id'] . " for addon currency: {$e->getMessage()}");
         }
 
-        $this->cache->set($planCurrencyCacheKey . '.failed', '1', self::PLAN_CURRENCY_FAILURE_CACHE_TTL);
+        $this->cache->set($failureCacheKey, (string)time(), self::PLAN_CURRENCY_FAILURE_CACHE_TTL);
 
         $this->planCurrencyUnavailable($planData['plan_id']);
     }

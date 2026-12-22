@@ -9,7 +9,8 @@ if(class_exists('mPDO')  === false)
 }
 
 class Razorpay extends \Opencart\System\Engine\Model {
-    private $planCurrencyColumnEnsured = false;
+    // null = not checked yet, true = column ready, false = column unavailable.
+    private $planCurrencyColumnState = null;
 
 	public function __construct(\Opencart\System\Engine\Registry $registry)
     {
@@ -70,20 +71,47 @@ class Razorpay extends \Opencart\System\Engine\Model {
 
     public function ensurePlanCurrencyColumn()
     {
-        if ($this->planCurrencyColumnEnsured === true)
+        if ($this->planCurrencyColumnState === true)
         {
             return;
         }
 
-        $table = DB_PREFIX . "razorpay_plans";
-        $columns = $this->db->query("SHOW COLUMNS FROM `" . $table . "` LIKE 'plan_currency'");
-
-        if (!$columns->num_rows)
+        if ($this->planCurrencyColumnState === false)
         {
-            $this->db->query("ALTER TABLE `" . $table . "` ADD `plan_currency` varchar(3) NOT NULL DEFAULT '' AFTER `plan_id`");
+            throw new \Exception('The plan_currency column is not available.');
         }
 
-        $this->planCurrencyColumnEnsured = true;
+        $table = DB_PREFIX . "razorpay_plans";
+
+        try
+        {
+            if (!$this->planCurrencyColumnExists($table))
+            {
+                $this->db->query("ALTER TABLE `" . $table . "` ADD `plan_currency` varchar(3) NOT NULL DEFAULT '' AFTER `plan_id`");
+
+                // Verify instead of trusting the driver: a failed ALTER does not
+                // always raise on PHP 8.0 or with a lenient mysqli setting.
+                if (!$this->planCurrencyColumnExists($table))
+                {
+                    throw new \Exception('The plan_currency column could not be added.');
+                }
+            }
+        }
+        catch (\Exception $e)
+        {
+            $this->planCurrencyColumnState = false;
+
+            throw $e;
+        }
+
+        $this->planCurrencyColumnState = true;
+    }
+
+    private function planCurrencyColumnExists($table)
+    {
+        $columns = $this->db->query("SHOW COLUMNS FROM `" . $table . "` LIKE 'plan_currency'");
+
+        return is_object($columns) and !empty($columns->num_rows);
     }
 
     /**
@@ -102,7 +130,7 @@ class Razorpay extends \Opencart\System\Engine\Model {
 
         $query = $this->db->query("SELECT `decimal_place` FROM `" . DB_PREFIX . "currency` WHERE `code` = '" . $this->db->escape($currencyCode) . "'");
 
-        if (!$query->num_rows)
+        if (!is_object($query) or empty($query->num_rows))
         {
             return null;
         }
