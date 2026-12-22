@@ -163,18 +163,18 @@ class Razorpay extends \Opencart\System\Engine\Model {
     public function getTotalPlan($data = array())
     {
         $sql = "SELECT COUNT(*) AS total FROM `" . DB_PREFIX . "razorpay_plans` p";
-
-        $sql .=" LEFT JOIN " . DB_PREFIX . "product_description op ON (op.product_id = p.opencart_product_id)";
+        $sql .= " LEFT JOIN " . DB_PREFIX . "product_description op ON (op.product_id = p.opencart_product_id)";
+        $filter_plan_id_params = array();
 
         if (!empty($data['filter_plan_id']))
         {
             $implode = array();
 
-            $sub_statuses = explode(',', $data['filter_plan_id']);
-
-            foreach ($sub_statuses as $sub_id)
+            foreach (explode(',', $data['filter_plan_id']) as $index => $plan_id)
             {
-                $implode[] = "plan_id = '" . $sub_id . "'";
+                $parameter = ':filter_plan_id_' . $index;
+                $implode[] = "plan_id = {$parameter}";
+                $filter_plan_id_params[$parameter] = $plan_id;
             }
 
             if ($implode)
@@ -202,6 +202,12 @@ class Razorpay extends \Opencart\System\Engine\Model {
         }
 
         $this->rzpPdo->prepare($sql);
+
+        foreach ($filter_plan_id_params as $parameter => &$plan_id)
+        {
+            $this->rzpPdo->bindParam($parameter, $plan_id);
+        }
+        unset($plan_id);
 
         if (isset($data['filter_plan_name']) and
             $data['filter_plan_name'] !== '')
@@ -401,16 +407,17 @@ class Razorpay extends \Opencart\System\Engine\Model {
         $sql .=" LEFT JOIN " . DB_PREFIX . "razorpay_plans p ON (p.entity_id = s.plan_entity_id)";
         $sql .=" LEFT JOIN " . DB_PREFIX . "product_description op ON (op.product_id = p.opencart_product_id)";
         $sql .=" LEFT JOIN " . DB_PREFIX . "customer c ON (s.opencart_user_id = c.customer_id )";
+        $filter_subscription_id_params = array();
 
         if (!empty($data['filter_subscription_id']))
         {
             $implode = array();
 
-            $sub_statuses = explode(',', $data['filter_subscription_id']);
-
-            foreach ($sub_statuses as $sub_id)
+            foreach (explode(',', $data['filter_subscription_id']) as $index => $subscription_id)
             {
-                $implode[] = "subscription_id = '" . $sub_id . "'";
+                $parameter = ':filter_subscription_id_' . $index;
+                $implode[] = "subscription_id = {$parameter}";
+                $filter_subscription_id_params[$parameter] = $subscription_id;
             }
 
             if ($implode)
@@ -435,13 +442,19 @@ class Razorpay extends \Opencart\System\Engine\Model {
 
         $this->rzpPdo->prepare($sql);
 
+        foreach ($filter_subscription_id_params as $parameter => &$subscription_id)
+        {
+            $this->rzpPdo->bindParam($parameter, $subscription_id);
+        }
+        unset($subscription_id);
+
         if (isset($data['filter_plan_name']) and
             $data['filter_plan_name'] !== '')
         {
             $this->rzpPdo->bindParam(':filter_plan_name', $this->db->escape($data['filter_plan_name']));
         }
         $query = $this->rzpPdo->execute();
-        
+
         return $query->row['total'];
     }
 
