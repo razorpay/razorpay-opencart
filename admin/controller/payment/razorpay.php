@@ -1272,6 +1272,8 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
             $data['customer_group_id'] =  $this->config->get('config_customer_group_id');
             $currency = $this->config->get('config_currency');
+            $currencyDecimalPlace = $this->currency->has($currency) ? $this->currency->getDecimalPlace($currency) : 2;
+            $currencyMultiplier = pow(10, $currencyDecimalPlace);
 
             //check subscription status
             if($subscription_status === '0')
@@ -1298,7 +1300,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     $plan_data =  array(
                         'period' => $planType,
                         'interval' => $frequency,
-                        'item' => array('name' => $planName, 'description' => $planDesc, 'amount' => $amount * 100, 'currency' => $currency),
+                        'item' => array('name' => $planName, 'description' => $planDesc, 'amount' => (int)round((float)$amount * $currencyMultiplier), 'currency' => $currency),
                         'notes'=> array('trial'=> 'test', 'Addons'=> 'addons')
                     );
                     $razorpay_plan = $api->plan->create($plan_data);
@@ -1323,7 +1325,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     return;
                 }
 
-                $data['plan_entity_id'] = $this->model_extension_razorpay_payment_razorpay->addPlan($this->request->post, $razorpay_plan['id']);
+                $data['plan_entity_id'] = $this->model_extension_razorpay_payment_razorpay->addPlan($this->request->post, $razorpay_plan['id'], $currency);
 
                 $this->load->model('localisation/language');
 

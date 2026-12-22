@@ -120,17 +120,16 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                         ];
                     }
 
+                    $subscriptionCurrency = !empty($subscriptionData['planCurrency']) ? $subscriptionData['planCurrency'] : $order_info['currency_code'];
                     $subscription_data = [
                         'subscription_product' => $subscription_product_data,
                         'trial_price'          => array_sum(array_column($subscription_product_data, 'trial_price')),
                         'price'                => array_sum(array_column($subscription_product_data, 'price')),
                         'store_id'             => $this->config->get('config_store_id'),
                         'language'             => $this->config->get('config_language'),
-                        // Local record must match what Razorpay actually bills:
-                        // the plan's currency for add-on plans, otherwise the
-                        // order's currency (customer checkout is blocked for
-                        // unsupported currencies above).
-                        'currency'             => !empty($subscriptionData['planCurrency']) ? $subscriptionData['planCurrency'] : $order_info['currency_code']
+                        // Local record must match what Razorpay actually bills.
+                        'currency'             => $subscriptionCurrency,
+                        'currency_id'           => $this->currency->getId($subscriptionCurrency)
                     ];
 
                     // Add subscription
@@ -315,60 +314,22 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         if ($planData['plan_addons'])
         {
-            // The addon must be billed in the plan's currency. The session
-            // (storefront) currency is customer-controlled, so using it would
-            // let a shopper pay a 500 INR addon as 500 USD by switching the
-            // storefront currency. The plan's currency is fetched from Razorpay
-            // (the source of truth) so legacy plans and stores that changed
-            // their default currency after creating a plan still bill correctly.
-            // If the currency cannot be confirmed, fail closed: billing the
-            // addon in a guessed currency is worse than not creating the
-            // subscription at all.
-            $planCurrency = '';
+            // The add-on currency is trusted only from the locally stored plan
+            // or a validated Razorpay plan response, never storefront state.
+            $planCurrency = $this->resolvePlanCurrency($planData);
 
-            // Cache the plan's currency so a slow or unavailable Razorpay API is
-            // paid for once per plan instead of on every subscription checkout
-            // (the SDK request has a 60 second timeout).
-            $planCurrencyCacheKey = 'razorpay.plan.currency.' . $planData['plan_id'];
-            $cachedPlanCurrency = $this->cache->get($planCurrencyCacheKey);
-
-            if (is_string($cachedPlanCurrency) === true && $cachedPlanCurrency !== '')
+            if (!$this->currency->has($planCurrency))
             {
-                $planCurrency = $cachedPlanCurrency;
-            }
-            else
-            {
-                try
-                {
-                    $rzpPlan = $this->api->plan->fetch($planData['plan_id'])->toArray();
-                    $planCurrency = strtoupper(trim((string)($rzpPlan['item']['currency'] ?? '')));
-
-                    if (preg_match('/^[A-Z]{3}$/', $planCurrency) === 1)
-                    {
-                        $this->cache->set($planCurrencyCacheKey, $planCurrency, self::PLAN_CURRENCY_CACHE_TTL);
-                    }
-                    else
-                    {
-                        $planCurrency = '';
-                    }
-                }
-                catch (\Exception $e)
-                {
-                    $this->log->write("Razorpay: could not fetch plan " . $planData['plan_id'] . " for addon currency: {$e->getMessage()}");
-                }
-            }
-
-            if (empty($planCurrency) === true)
-            {
-                $this->log->write("Order creation failed: could not confirm currency of Razorpay plan " . $planData['plan_id']);
-                $this->session->data['error'] = $this->language->get('text_plan_currency_error');
+                $this->log->write("Order creation failed: unsupported plan currency " . $planCurrency);
                 echo "<div class='alert alert-danger alert-dismissible'>" . $this->language->get('text_plan_currency_error') . "</div>";
                 exit;
             }
 
+            $decimalPlace = $this->currency->getDecimalPlace($planCurrency);
+
             $item["item"] = [
                 "name" => "Addon amount",
-                "amount" => (int)(number_format($planData["plan_addons"] * 100, 0, ".", "")),
+                "amount" => (int)round((float)$planData["plan_addons"] * pow(10, $decimalPlace)),
                 "currency" => $planCurrency,
                 "description" => "Addon amount"
             ];
@@ -380,6 +341,48 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         }
 
         return ["subscriptionData" => $subscriptionData, "planData" => $planData, "planCurrency" => $planCurrency];
+    }
+
+    private function resolvePlanCurrency($planData)
+    {
+        $planCurrency = strtoupper(trim((string)($planData['plan_currency'] ?? '')));
+
+        if (preg_match('/^[A-Z]{3}$/', $planCurrency) === 1)
+        {
+            return $planCurrency;
+        }
+
+        $planCurrencyCacheKey = 'razorpay.plan.currency.' . $planData['plan_id'];
+        $cachedPlanCurrency = strtoupper(trim((string)$this->cache->get($planCurrencyCacheKey)));
+
+        if (preg_match('/^[A-Z]{3}$/', $cachedPlanCurrency) === 1)
+        {
+            $this->model_extension_razorpay_payment_razorpay->updatePlanCurrency((int)$planData['entity_id'], $cachedPlanCurrency);
+
+            return $cachedPlanCurrency;
+        }
+
+        try
+        {
+            $rzpPlan = $this->api->plan->fetch($planData['plan_id'])->toArray();
+            $planCurrency = strtoupper(trim((string)($rzpPlan['item']['currency'] ?? '')));
+
+            if (preg_match('/^[A-Z]{3}$/', $planCurrency) === 1)
+            {
+                $this->cache->set($planCurrencyCacheKey, $planCurrency, self::PLAN_CURRENCY_CACHE_TTL);
+                $this->model_extension_razorpay_payment_razorpay->updatePlanCurrency((int)$planData['entity_id'], $planCurrency);
+
+                return $planCurrency;
+            }
+        }
+        catch (\Exception $e)
+        {
+            $this->log->write("Razorpay: could not fetch plan " . $planData['plan_id'] . " for addon currency: {$e->getMessage()}");
+        }
+
+        $this->log->write("Order creation failed: could not confirm currency of Razorpay plan " . $planData['plan_id']);
+        echo "<div class='alert alert-danger alert-dismissible'>" . $this->language->get('text_plan_currency_error') . "</div>";
+        exit;
     }
 
     public function callback()
