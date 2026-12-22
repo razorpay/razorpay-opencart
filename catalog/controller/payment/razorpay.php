@@ -288,6 +288,18 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         $planData = $this->model_extension_razorpay_payment_razorpay->getPlanBySubscriptionIdAndFrequencyAndProductId($subscriptionPlanData['subscription_plan_id'], $subscriptionPlanData['frequency'], $productId);
 
+        // Resolve the add-on currency before anything is created at Razorpay: the
+        // customer lookup below creates a customer, and a fail-closed exit here
+        // must not leave one behind on every attempt.
+        $planCurrency = '';
+
+        if ($planData['plan_addons'])
+        {
+            // The add-on currency is trusted only from the locally stored plan
+            // or a validated Razorpay plan response, never from storefront state.
+            $planCurrency = $this->resolvePlanCurrency($planData);
+        }
+
         $subscriptionData = [
             "customer_id"       => $this->getRazorpayCustomerData($order),
             "plan_id"           => $planData['plan_id'],
@@ -308,10 +320,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
         if ($planData['plan_addons'])
         {
-            // The add-on currency is trusted only from the locally stored plan
-            // or a validated Razorpay plan response, never from storefront state.
-            $planCurrency = $this->resolvePlanCurrency($planData);
-
             $item["item"] = [
                 "name" => "Addon amount",
                 "amount" => (int)(number_format($planData["plan_addons"] * 100, 0, ".", "")),

@@ -113,7 +113,6 @@ $_['text_resume']                                       = 'Resume';
 $_['text_invoice']                                      = 'Invoice Details';
 $_['text_not_select_sub_ID']                             = 'Please Select Subscription ';
 $_['text_subscription_status']                          = 'Enable Subscription in Settings.';
-$_['text_plan_currency_column_error']                   = 'The Razorpay plan table could not be upgraded to store the plan currency, so the plan was not created. Check the database user can ALTER the plans table and try again.';
 
 
 //tooltip

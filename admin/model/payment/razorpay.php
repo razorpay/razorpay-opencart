@@ -118,7 +118,7 @@ class Razorpay extends \Opencart\System\Engine\Model {
 
     private function planCurrencyColumnExists($table)
     {
-        $columns = $this->db->query("SHOW COLUMNS FROM `" . $table . "` LIKE 'plan_currency'");
+        $columns = $this->db->query("SHOW COLUMNS FROM `" . $table . "` WHERE `Field` = 'plan_currency'");
 
         return is_object($columns) and !empty($columns->num_rows);
     }
@@ -283,7 +283,6 @@ class Razorpay extends \Opencart\System\Engine\Model {
 
     public function addPlan($data, $plan_id, $plan_currency = '')
     {
-        $this->ensurePlanCurrencyColumn();
         $plan_currency = strtoupper(trim((string)$plan_currency));
 
         if (preg_match('/^[A-Z]{3}$/', $plan_currency) !== 1)
@@ -291,12 +290,34 @@ class Razorpay extends \Opencart\System\Engine\Model {
             $plan_currency = '';
         }
 
-        $this->rzpPdo->prepare("INSERT INTO " . DB_PREFIX . "razorpay_plans SET plan_name = :plan_name, plan_desc = :plan_desc, plan_id = :plan_id, plan_currency = :plan_currency, opencart_product_id = :product_id, plan_type = :plan_type, plan_frequency = :billing_frequency, plan_bill_cycle = :billing_cycle, plan_trial = :plan_trial, plan_bill_amount = :billing_amount, plan_addons = :plan_addons, plan_status = :plan_status, created_at = NOW()");
+        $columns = "plan_name = :plan_name, plan_desc = :plan_desc, plan_id = :plan_id";
+        $storeCurrency = false;
+
+        try
+        {
+            $this->ensurePlanCurrencyColumn();
+
+            $columns .= ", plan_currency = :plan_currency";
+            $storeCurrency = true;
+        }
+        catch (\Exception $e)
+        {
+            // The table cannot store the currency yet. Plan creation still
+            // succeeds: the storefront resolves the currency from the plan API.
+            $this->log->write("Razorpay: plan_currency not stored for plan " . $plan_id . ": " . $e->getMessage());
+        }
+
+        $this->rzpPdo->prepare("INSERT INTO " . DB_PREFIX . "razorpay_plans SET " . $columns . ", opencart_product_id = :product_id, plan_type = :plan_type, plan_frequency = :billing_frequency, plan_bill_cycle = :billing_cycle, plan_trial = :plan_trial, plan_bill_amount = :billing_amount, plan_addons = :plan_addons, plan_status = :plan_status, created_at = NOW()");
 
         $this->rzpPdo->bindParam(':plan_name', $this->db->escape($data['plan_name']));
         $this->rzpPdo->bindParam(':plan_desc', $this->db->escape($data['plan_desc']));
         $this->rzpPdo->bindParam(':plan_id', $this->db->escape($plan_id));
-        $this->rzpPdo->bindParam(':plan_currency', $plan_currency);
+
+        if ($storeCurrency === true)
+        {
+            $this->rzpPdo->bindParam(':plan_currency', $plan_currency);
+        }
+
         $this->rzpPdo->bindParam(':product_id', $this->db->escape($data['product_id']));
         $this->rzpPdo->bindParam(':plan_type', $this->db->escape($data['plan_type']));
         $this->rzpPdo->bindParam(':billing_frequency', $this->db->escape($data['billing_frequency']));
@@ -318,13 +339,17 @@ class Razorpay extends \Opencart\System\Engine\Model {
 
         if (preg_match('/^[A-Z]{3}$/', $plan_currency) !== 1)
         {
-            return;
+            return false;
         }
 
         $this->rzpPdo->prepare("UPDATE " . DB_PREFIX . "razorpay_plans SET plan_currency = :plan_currency WHERE entity_id = :entity_id");
         $this->rzpPdo->bindParam(':plan_currency', $plan_currency);
         $this->rzpPdo->bindParam(':entity_id', (int)$entity_id);
         $this->rzpPdo->execute();
+
+        // mPDO reports failures through trigger_error() instead of throwing, so
+        // the affected row count is the only signal that the write landed.
+        return $this->rzpPdo->countAffected() > 0;
     }
 
     public function enablePlan($entity_id)

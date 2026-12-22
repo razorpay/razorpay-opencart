@@ -12,6 +12,9 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 	// Number of Razorpay plan lookups a single admin page render may make.
 	private const PLAN_CURRENCY_MAX_BACKFILL_LOOKUPS = 5;
 
+	// Wall-clock budget for the backfill, in seconds.
+	private const PLAN_CURRENCY_MAX_BACKFILL_SECONDS = 5;
+
 	// How long a failed plan-currency lookup is remembered before it is retried.
 	private const PLAN_CURRENCY_FAILURE_CACHE_TTL = 600;
 
@@ -1363,23 +1366,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             }
             else
             {
-                try
-                {
-                    // Make sure the local table can store the plan currency before
-                    // the plan exists at Razorpay, so a schema failure cannot leave
-                    // an orphaned remote plan behind.
-                    $this->model_extension_razorpay_payment_razorpay->ensurePlanCurrencyColumn();
-                }
-                catch (\Exception $e)
-                {
-                    $this->log->write("Razorpay: could not add plan_currency column: " . $e->getMessage());
-
-                    $this->error['warning'] = $this->language->get('text_plan_currency_column_error');
-                    $this->getForm();
-
-                    return;
-                }
-
                 // Create Plan API
                 try
                 {
@@ -1736,9 +1722,20 @@ class Razorpay extends \Opencart\System\Engine\Controller {
      */
     private function backfillPlanCurrencies($plans)
     {
-        $api = null;
-        $lookups = 0;
         $seenPlanIds = [];
+        $lookups = 0;
+        $startedAt = time();
+
+        try
+        {
+            $api = $this->getApiIntance();
+        }
+        catch (\Exception $e)
+        {
+            $this->log->write("Razorpay: could not start plan currency backfill: " . $e->getMessage());
+
+            return;
+        }
 
         foreach ($plans as $plan)
         {
@@ -1756,14 +1753,17 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
             $seenPlanIds[$plan['plan_id']] = true;
 
-            if ($lookups >= self::PLAN_CURRENCY_MAX_BACKFILL_LOOKUPS)
+            // Bound both the number of calls and the wall clock, so a slow or
+            // unreachable API cannot stall the plan list past the request budget.
+            if ($lookups >= self::PLAN_CURRENCY_MAX_BACKFILL_LOOKUPS
+                or (time() - $startedAt) >= self::PLAN_CURRENCY_MAX_BACKFILL_SECONDS)
             {
                 break;
             }
 
             // OpenCart 4.0's file cache ignores the TTL, so the expiry is kept in
             // the value and checked here.
-            $failureCacheKey = 'razorpay.plan.currency.miss.' . $plan['plan_id'];
+            $failureCacheKey = 'razorpay.plan.currency.backfill.miss.' . $plan['plan_id'];
             $failedAt = $this->cache->get($failureCacheKey);
 
             if (is_numeric($failedAt) and (time() - (int)$failedAt) < self::PLAN_CURRENCY_FAILURE_CACHE_TTL)
@@ -1773,19 +1773,17 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
             try
             {
-                if ($api === null)
-                {
-                    $api = $this->getApiIntance();
-                }
-
                 $lookups++;
 
                 $rzpPlan = $api->plan->fetch($plan['plan_id'])->toArray();
                 $currency = strtoupper(trim((string)($rzpPlan['item']['currency'] ?? '')));
 
-                if (preg_match('/^[A-Z]{3}$/', $currency) === 1)
+                if (preg_match('/^[A-Z]{3}$/', $currency) === 1
+                    and !$this->model_extension_razorpay_payment_razorpay->updatePlanCurrency((int)$plan['entity_id'], $currency))
                 {
-                    $this->model_extension_razorpay_payment_razorpay->updatePlanCurrency((int)$plan['entity_id'], $currency);
+                    // The write did not land, so do not fetch this plan again on
+                    // the next page load.
+                    $this->cache->set($failureCacheKey, (string)time(), self::PLAN_CURRENCY_FAILURE_CACHE_TTL);
                 }
             }
             catch (\Exception $e)
