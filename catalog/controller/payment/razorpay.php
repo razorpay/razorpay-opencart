@@ -78,7 +78,12 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     exit ;
                 }
 
-                if(empty($this->session->data["razorpay_subscription_id_" . $this->session->data['order_id']]) === true)
+                // Guard on the same session key that is written below, so a
+                // re-render of the payment page reuses the subscription that was
+                // already created for this order instead of creating another one.
+                $subscriptionSessionKey = "razorpay_subscription_order_id_" . $this->session->data['order_id'];
+
+                if(empty($this->session->data[$subscriptionSessionKey]) === true)
                 {
                     // Building the creation data (and any blocking plan lookup it
                     // needs) happens only here, inside the create guard: orders
@@ -91,9 +96,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     // Save subscription details to DB
                     $this->model_extension_razorpay_payment_razorpay->saveSubscriptionDetails($subscription_order, $subscriptionData["planData"], $subscriptionData['subscriptionData']['customer_id'], $this->session->data['order_id']);
 
-                    $this->session->data["razorpay_subscription_order_id_" . $this->session->data['order_id']] = $subscription_order['id'];
-                    $data['razorpay_order_id'] = $this->session->data["razorpay_subscription_order_id_" . $this->session->data['order_id']];
-                    $data['is_subscription'] = "true";
+                    $this->session->data[$subscriptionSessionKey] = $subscription_order['id'];
                     $cartDetails = $this->cart->getProducts();
 
                     $cart_id = array_key_first($cartDetails);
@@ -128,8 +131,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                         'store_id'             => $this->config->get('config_store_id'),
                         'language'             => $this->config->get('config_language'),
                         // Local record must match what Razorpay actually bills.
-                        'currency'             => $subscriptionCurrency,
-                        'currency_id'           => $this->currency->getId($subscriptionCurrency)
+                        'currency'             => $subscriptionCurrency
                     ];
 
                     // Add subscription
@@ -137,6 +139,9 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
                     $this->log->write("RZP subscriptionID (:" . $subscription_order['id'] . ") created for Opencart OrderID (:" . $this->session->data['order_id'] . ")");
                 }
+
+                $data['razorpay_order_id'] = $this->session->data[$subscriptionSessionKey];
+                $data['is_subscription'] = "true";
 
             }
             else
@@ -312,6 +317,10 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $subscriptionData["start_at"] = strtotime("+{$planData['plan_trial']} days");
         }
 
+        // The plan's own currency, when known locally. Nothing here is read from
+        // the storefront session, which the shopper controls.
+        $planCurrency = strtoupper(trim((string)($planData['plan_currency'] ?? '')));
+
         if ($planData['plan_addons'])
         {
             // The add-on currency is trusted only from the locally stored plan
@@ -335,10 +344,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             ];
             $subscriptionData["addons"][] = $item;
         }
-        else
-        {
-            $planCurrency = '';
-        }
 
         return ["subscriptionData" => $subscriptionData, "planData" => $planData, "planCurrency" => $planCurrency];
     }
@@ -352,13 +357,15 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             return $planCurrency;
         }
 
+        // Plans created before plan_currency existed have no stored currency.
+        // Ask Razorpay for the plan's own currency and cache the answer; the
+        // storefront session currency is customer-controlled and never used.
         $planCurrencyCacheKey = 'razorpay.plan.currency.' . $planData['plan_id'];
-        $cachedPlanCurrency = strtoupper(trim((string)$this->cache->get($planCurrencyCacheKey)));
+        $cachedPlanCurrency = $this->cache->get($planCurrencyCacheKey);
+        $cachedPlanCurrency = is_string($cachedPlanCurrency) ? strtoupper(trim($cachedPlanCurrency)) : '';
 
         if (preg_match('/^[A-Z]{3}$/', $cachedPlanCurrency) === 1)
         {
-            $this->model_extension_razorpay_payment_razorpay->updatePlanCurrency((int)$planData['entity_id'], $cachedPlanCurrency);
-
             return $cachedPlanCurrency;
         }
 
@@ -370,7 +377,6 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             if (preg_match('/^[A-Z]{3}$/', $planCurrency) === 1)
             {
                 $this->cache->set($planCurrencyCacheKey, $planCurrency, self::PLAN_CURRENCY_CACHE_TTL);
-                $this->model_extension_razorpay_payment_razorpay->updatePlanCurrency((int)$planData['entity_id'], $planCurrency);
 
                 return $planCurrency;
             }

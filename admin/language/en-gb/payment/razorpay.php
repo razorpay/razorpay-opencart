@@ -113,6 +113,7 @@ $_['text_resume']                                       = 'Resume';
 $_['text_invoice']                                      = 'Invoice Details';
 $_['text_not_select_sub_ID']                             = 'Please Select Subscription ';
 $_['text_subscription_status']                          = 'Enable Subscription in Settings.';
+$_['text_currency_not_configured']                      = 'The store currency "%s" is not configured under System > Localisation > Currencies, so the plan amount cannot be converted to Razorpay\'s smallest unit. Add the currency and try again.';
 
 
 //tooltip

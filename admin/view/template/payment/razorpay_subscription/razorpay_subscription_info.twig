@@ -147,9 +147,9 @@
 						{% if ((results['next_charge_at'] != results['end_at']) and  (results['sub_status'] !="cancelled") and (results['sub_status'] !="created") and (results['remaining_count'] !=0 )) %}
 							<tr>
 								<td>--</td>
-								<td>{{ invoiceResult['items'][0]['line_items'][0]['net_amount']/100 }}</td>
+								<td>{{ next_due_amount }}</td>
 								<td>--</td>
-								<td>{{ invoiceResult['items'][0]['line_items'][0]['net_amount']/100 }}</td>
+								<td>{{ next_due_amount }}</td>
 								<td>Next Due</td>
 								<td>
 									{% if not (invoiceResult['items'][0]['billing_end']) %}

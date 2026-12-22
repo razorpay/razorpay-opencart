@@ -857,14 +857,24 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $data['invoiceDetails'] = array();
             $data['invoiceResult'] = $invoiceResult = $api->invoice->all(["subscription_id"=>$results['subscription_id']]);
 
+            $data['next_due_amount'] = '--';
+
+            if (isset($invoiceResult['items'][0]['line_items'][0]['net_amount']))
+            {
+                $nextDueCurrency = isset($invoiceResult['items'][0]['currency']) ? $invoiceResult['items'][0]['currency'] : '';
+                $data['next_due_amount'] = $this->fromMinorUnits($invoiceResult['items'][0]['line_items'][0]['net_amount'], $nextDueCurrency);
+            }
+
             foreach ($invoiceResult['items'] as $result)
             {
+                $invoiceCurrency = isset($result['currency']) ? $result['currency'] : '';
+
                 $data['invoiceDetails'][] = [
                     'id'                => $result['id'],
-                    'recurring_amt'     => $result['line_items'][0]['net_amount']/100,
-                    'addons'            => $result['line_items'][0]['unit_amount']/100,
+                    'recurring_amt'     => $this->fromMinorUnits($result['line_items'][0]['net_amount'], $invoiceCurrency),
+                    'addons'            => $this->fromMinorUnits($result['line_items'][0]['unit_amount'], $invoiceCurrency),
                     'status'            => ucfirst($result['status']),
-                    'total_amt'         => $result['amount']/100,
+                    'total_amt'         => $this->fromMinorUnits($result['amount'], $invoiceCurrency),
                     'date'              => date('M d, Y', $result['billing_start']),
                     'short_url'         => $result['short_url']
                 ];
@@ -1271,9 +1281,8 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             $this->load->model('customer/customer_group');
 
             $data['customer_group_id'] =  $this->config->get('config_customer_group_id');
-            $currency = $this->config->get('config_currency');
-            $currencyDecimalPlace = $this->currency->has($currency) ? $this->currency->getDecimalPlace($currency) : 2;
-            $currencyMultiplier = pow(10, $currencyDecimalPlace);
+            $currency = strtoupper(trim((string)$this->config->get('config_currency')));
+            $currencyDecimalPlace = $this->model_extension_razorpay_payment_razorpay->getCurrencyDecimalPlace($currency);
 
             //check subscription status
             if($subscription_status === '0')
@@ -1292,6 +1301,17 @@ class Razorpay extends \Opencart\System\Engine\Controller {
             }
             else
             {
+                if ($currencyDecimalPlace === null)
+                {
+                    $this->error['warning'] = sprintf($this->language->get('text_currency_not_configured'), $currency);
+                    $this->session->data['error_warning'] = $this->error['warning'];
+                    $this->getForm();
+
+                    return;
+                }
+
+                $currencyMultiplier = pow(10, $currencyDecimalPlace);
+
                 // Create Plan API
                 try
                 {
@@ -1325,7 +1345,11 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     return;
                 }
 
-                $data['plan_entity_id'] = $this->model_extension_razorpay_payment_razorpay->addPlan($this->request->post, $razorpay_plan['id'], $currency);
+                // Persist the currency Razorpay actually recorded for the plan.
+                $planCurrency = isset($razorpay_plan['item']['currency']) ?
+                    strtoupper(trim((string)$razorpay_plan['item']['currency'])) : $currency;
+
+                $data['plan_entity_id'] = $this->model_extension_razorpay_payment_razorpay->addPlan($this->request->post, $razorpay_plan['id'], $planCurrency);
 
                 $this->load->model('localisation/language');
 
@@ -1638,6 +1662,23 @@ class Razorpay extends \Opencart\System\Engine\Controller {
         $this->response->setOutput($this->load->view('extension/razorpay/payment/razorpay_subscription/razorpay_plan_list', $data));
     }
 
+
+    /**
+     * Converts a Razorpay amount (minor units) into the currency's major unit
+     * using the currency's configured decimal places.
+     */
+    private function fromMinorUnits($amount, $currencyCode)
+    {
+        $decimalPlace = $this->model_extension_razorpay_payment_razorpay->getCurrencyDecimalPlace($currencyCode);
+
+        // Razorpay's own default is two decimal places when the currency is unknown.
+        if ($decimalPlace === null)
+        {
+            $decimalPlace = 2;
+        }
+
+        return round((float)$amount / pow(10, $decimalPlace), $decimalPlace);
+    }
 
     private function backfillPlanCurrencies($plans)
     {

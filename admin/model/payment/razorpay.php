@@ -86,6 +86,32 @@ class Razorpay extends \Opencart\System\Engine\Model {
         $this->planCurrencyColumnEnsured = true;
     }
 
+    /**
+     * Number of decimal places OpenCart has configured for a currency, or null
+     * when the currency is not configured at all. Razorpay amounts are sent in
+     * the currency's minor unit, so a wrong answer changes the amount charged.
+     */
+    public function getCurrencyDecimalPlace($currencyCode)
+    {
+        $currencyCode = strtoupper(trim((string)$currencyCode));
+
+        if (preg_match('/^[A-Z]{3}$/', $currencyCode) !== 1)
+        {
+            return null;
+        }
+
+        $query = $this->db->query("SELECT `decimal_place` FROM `" . DB_PREFIX . "currency` WHERE `code` = '" . $this->db->escape($currencyCode) . "'");
+
+        if (!$query->num_rows)
+        {
+            return null;
+        }
+
+        $decimalPlace = (int)$query->row['decimal_place'];
+
+        return ($decimalPlace >= 0 and $decimalPlace <= 4) ? $decimalPlace : null;
+    }
+
     public function dropTables()
     {
         $this->rzpPdo->prepare("DROP TABLE IF EXISTS `" . DB_PREFIX . "razorpay_plans`");
