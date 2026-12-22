@@ -3,13 +3,13 @@
 	<div class="page-header">
 		<div class="container-fluid">
 			<div class="float-end">
-				<button type="submit" id="button-resume" data-bs-toggle="tooltip" title="{{ button_resume }}" class="btn btn-primary" name="enable">
+				<button type="submit" id="button-resume" data-bs-toggle="tooltip" title="{{ button_resume|e('html_attr') }}" class="btn btn-primary" name="enable">
 					<i class="fa fa-undo"></i>
 					Resume</button>
-				<button type="submit" id="button-pause" data-bs-toggle="tooltip" title="{{ button_pause }}" class="btn btn-warning" name="disable">
+				<button type="submit" id="button-pause" data-bs-toggle="tooltip" title="{{ button_pause|e('html_attr') }}" class="btn btn-warning" name="disable">
 					<i class="fa fa-pause"></i>
 					Pause</button>
-				<button type="submit" id="button-cancel" data-bs-toggle="tooltip" title="{{ button_cancel }}" class="btn btn-danger" name="disable">
+				<button type="submit" id="button-cancel" data-bs-toggle="tooltip" title="{{ button_cancel|e('html_attr') }}" class="btn btn-danger" name="disable">
 					<i class="fa fa-ban"></i>
 					Cancel</button>
 			</div>
@@ -17,7 +17,7 @@
 			<ol class="breadcrumb">
 				{% for breadcrumb in breadcrumbs %}
 					<li class="breadcrumb-item">
-						<a href="{{ breadcrumb.href }}">{{ breadcrumb.text }}</a>
+						<a href="{{ breadcrumb.href|e('html_attr') }}">{{ breadcrumb.text }}</a>
 					</li>
 				{% endfor %}
 			</ol>
@@ -56,12 +56,12 @@
 					<div class="card-body">
 						<div class="mb-3">
 							<label class="form-label" for="input-order-id">{{ entry_subscription_id }}</label>
-							<input type="text" name="filter_subscription_id" value="{{ filter_subscription_id }}" placeholder="{{ entry_subscription_id }}" id="input-order-id" class="form-control"/>
+							<input type="text" name="filter_subscription_id" value="{{ filter_subscription_id|e('html_attr') }}" placeholder="{{ entry_subscription_id }}" id="input-order-id" class="form-control"/>
 						</div>
 
 						<div class="mb-3">
 							<label class="form-label" for="input-customer">{{ entry_plan_id }}</label>
-							<input type="text" name="filter_plan_name" value="{{ filter_plan_name }}" placeholder="{{ entry_plan_id }}" id="input-customer" class="form-control"/>
+							<input type="text" name="filter_plan_name" value="{{ filter_plan_name|e('html_attr') }}" placeholder="{{ entry_plan_id }}" id="input-customer" class="form-control"/>
 						</div>
 						<div class="mb-3">
 							<label class="form-label" for="input-order-status">{{ entry_plan_status }}</label>
@@ -87,7 +87,7 @@
 						<div class="mb-3">
 							<label class="form-label" for="input-date-added">{{ entry_date_created }}</label>
 							<div class="input-group date">
-								<input type="text" name="filter_date_created" value="{{ filter_date_created }}" placeholder="{{ entry_date_added }}" data-date-format="YYYY-MM-DD" id="input-date-added" class="form-control date"/>
+								<input type="text" name="filter_date_created" value="{{ filter_date_created|e('html_attr') }}" placeholder="{{ entry_date_added }}" data-date-format="YYYY-MM-DD" id="input-date-added" class="form-control date"/>
 								<span class="input-group-btn">
 									<button type="button" class="btn btn-default">
 										<i class="fa-regular fa-calendar"></i>
@@ -111,106 +111,106 @@
 						{{ text_subscription_list }}
 					</div>
 					<div class="card-body">
-						<form action="{{status}}" method="post" enctype="multipart/form-data" id="form-plan" name="form-plan">
+						<form action="{{status|e('html_attr') }}" method="post" enctype="multipart/form-data" id="form-plan" name="form-plan">
 							<div class="table-responsive" style="overflow-x:auto">
 								<table class="table table-bordered table-hover">
 									<thead>
 										<tr>
 											<td style="width: 1px;" class="text-center"><input type="checkbox" onclick="$('input[name*=\'selected\']').prop('checked', this.checked);"/></td>
 											 <td class="text-left">{% if sort == 's.entity_id' %}
-													<a href="{{ sort_order }}" class="{{ order|lower }}">{{ column_id }}</a>
+													<a href="{{ sort_order|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_id }}</a>
 												{% else %}
-													<a href="{{ sort_order }}">{{ column_id }}</a>
+													<a href="{{ sort_order|e('html_attr') }}">{{ column_id }}</a>
 												{% endif %}</td>
 											<td class="text-left">
 												{% if sort == 's.subscription_id' %}
-													<a href="{{ sort_order }}" class="{{ order|lower }}">{{ column_subscription_id }}</a>
+													<a href="{{ sort_order|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_subscription_id }}</a>
 												{% else %}
-													<a href="{{ sort_order }}">{{ column_subscription_id }}</a>
+													<a href="{{ sort_order|e('html_attr') }}">{{ column_subscription_id }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 'p.plan_id' %}
-													<a href="{{ sort_order }}" class="{{ order|lower }}">{{ column_plan_id }}</a>
+													<a href="{{ sort_order|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_plan_id }}</a>
 												{% else %}
-													<a href="{{ sort_order }}">{{ column_plan_id }}</a>
+													<a href="{{ sort_order|e('html_attr') }}">{{ column_plan_id }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 'customer' %}
-													<a href="{{ sort_customer }}" class="{{ order|lower }}">{{ column_customer }}</a>
+													<a href="{{ sort_customer|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_customer }}</a>
 												{% else %}
-													<a href="{{ sort_customer }}">{{ column_customer }}</a>
+													<a href="{{ sort_customer|e('html_attr') }}">{{ column_customer }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 'customer' %}
-													<a href="{{ sort_customer }}" class="{{ order|lower }}">{{ column_product_name }}</a>
+													<a href="{{ sort_customer|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_product_name }}</a>
 												{% else %}
-													<a href="{{ sort_customer }}">{{ column_product_name }}</a>
+													<a href="{{ sort_customer|e('html_attr') }}">{{ column_product_name }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 'order_status' %}
-													<a href="{{ sort_status }}" class="{{ order|lower }}">{{ column_subscription_status }}</a>
+													<a href="{{ sort_status|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_subscription_status }}</a>
 												{% else %}
-													<a href="{{ sort_status }}">{{ column_subscription_status }}</a>
+													<a href="{{ sort_status|e('html_attr') }}">{{ column_subscription_status }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 'o.total' %}
-													<a href="{{ sort_total }}" class="{{ order|lower }}">{{ column_total_count }}</a>
+													<a href="{{ sort_total|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_total_count }}</a>
 												{% else %}
-													<a href="{{ sort_total }}">{{ column_total_count }}</a>
+													<a href="{{ sort_total|e('html_attr') }}">{{ column_total_count }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 'o.date_added' %}
-													<a href="{{ sort_date_added }}" class="{{ order|lower }}">{{ column_paid_count }}</a>
+													<a href="{{ sort_date_added|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_paid_count }}</a>
 												{% else %}
-													<a href="{{ sort_date_added }}">{{ column_paid_count }}</a>
+													<a href="{{ sort_date_added|e('html_attr') }}">{{ column_paid_count }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 'o.date_modified' %}
-													<a href="{{ sort_date_modified }}" class="{{ order|lower }}">{{ column_remaining_count }}</a>
+													<a href="{{ sort_date_modified|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_remaining_count }}</a>
 												{% else %}
-													<a href="{{ sort_date_modified }}">{{ column_remaining_count }}</a>
+													<a href="{{ sort_date_modified|e('html_attr') }}">{{ column_remaining_count }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 'o.date_modified' %}
-													<a href="{{ sort_date_modified }}" class="{{ order|lower }}">{{ column_next_charge_at }}</a>
+													<a href="{{ sort_date_modified|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_next_charge_at }}</a>
 												{% else %}
-													<a href="{{ sort_date_modified }}">{{ column_next_charge_at }}</a>
+													<a href="{{ sort_date_modified|e('html_attr') }}">{{ column_next_charge_at }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 'o.date_modified' %}
-													<a href="{{ sort_date_modified }}" class="{{ order|lower }}">{{ column_start_at }}</a>
+													<a href="{{ sort_date_modified|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_start_at }}</a>
 												{% else %}
-													<a href="{{ sort_date_modified }}">{{ column_start_at }}</a>
+													<a href="{{ sort_date_modified|e('html_attr') }}">{{ column_start_at }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 'o.date_modified' %}
-													<a href="{{ sort_date_modified }}" class="{{ order|lower }}">{{ column_end_at }}</a>
+													<a href="{{ sort_date_modified|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_end_at }}</a>
 												{% else %}
-													<a href="{{ sort_date_modified }}">{{ column_end_at }}</a>
+													<a href="{{ sort_date_modified|e('html_attr') }}">{{ column_end_at }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 's.subscription_created_at' %}
-													<a href="{{ sort_plan_status }}" class="{{ order|lower }}">{{ column_subscription_created_at }}</a>
+													<a href="{{ sort_plan_status|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_subscription_created_at }}</a>
 												{% else %}
-													<a href="{{ sort_plan_status }}">{{ column_subscription_created_at }}</a>
+													<a href="{{ sort_plan_status|e('html_attr') }}">{{ column_subscription_created_at }}</a>
 												{% endif %}
 											</td>
 											<td class="text-left">
 												{% if sort == 'o.date_modified' %}
-													<a href="{{ sort_date_modified }}" class="{{ order|lower }}">{{ column_action }}</a>
+													<a href="{{ sort_date_modified|e('html_attr') }}" class="{{ order|lower|e('html_attr') }}">{{ column_action }}</a>
 												{% else %}
-													<a href="{{ sort_date_modified }}">{{ column_action }}</a>
+													<a href="{{ sort_date_modified|e('html_attr') }}">{{ column_action }}</a>
 												{% endif %}
 											</td>
 										</tr>
@@ -222,9 +222,9 @@
 												<tr>
 													<td class="text-center">
 														{% if sub.entity_id in selected %}
-															<input type="checkbox" name="selected[]" value="{{ sub.entity_id }}" checked="checked"/>
+															<input type="checkbox" name="selected[]" value="{{ sub.entity_id|e('html_attr') }}" checked="checked"/>
 														{% else %}
-															<input type="checkbox" name="selected[]" value="{{ sub.entity_id }}"/>
+															<input type="checkbox" name="selected[]" value="{{ sub.entity_id|e('html_attr') }}"/>
 														{% endif %}
 													</td>
 													<td class="text-left">{{ sub.entity_id }}</td>
@@ -246,7 +246,7 @@
 													<td class="text-left">
 														<div style="min-width: 120px;">
 															<div class="btn-group">
-																<a href="{{ sub.view }}" data-oc-toggle="tooltip" title="{{ button_view }}" class="btn btn-primary">
+																<a href="{{ sub.view|e('html_attr') }}" data-oc-toggle="tooltip" title="{{ button_view|e('html_attr') }}" class="btn btn-primary">
 																	<i class="fa fa-eye"></i>
 																</a>
 																<button type="button" data-bs-toggle="dropdown" class="btn btn-primary dropdown-toggle">
@@ -254,17 +254,17 @@
 																</button>
 																<ul class="dropdown-menu dropdown-menu-right">
 																	<li>
-																		<a href="{{ sub.singleResume }}" class="dropdown-item">
+																		<a href="{{ sub.singleResume|e('html_attr') }}" class="dropdown-item">
 																			<i class="fa fa-undo"></i>
 																			{{ button_resume }}</a>
 																	</li>
 																	<li>
-																		<a href="{{ sub.singlePause }}" class="dropdown-item">
+																		<a href="{{ sub.singlePause|e('html_attr') }}" class="dropdown-item">
 																			<i class="fa fa-pause"></i>
 																			{{ button_pause }}</a>
 																	</li>
 																	<li>
-																		<a href="{{ sub.singleCancel }}" class="dropdown-item">
+																		<a href="{{ sub.singleCancel|e('html_attr') }}" class="dropdown-item">
 																			<i class="fa fa-ban"></i>
 																			{{ button_cancel }}</a>
 																	</li>
