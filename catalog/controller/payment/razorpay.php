@@ -30,7 +30,7 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     ];
 
     // Set RZP plugin version
-    private $version = '7.1.0';
+    private $version = '7.2.0';
 
     private $api;
 
