@@ -984,6 +984,15 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 
     public function install(): void
     {
+        $this->load->language('extension/razorpay/payment/razorpay');
+
+        if (!$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+        {
+            $this->session->data['error_warning'] = $this->language->get('error_permission');
+
+            return;
+        }
+
         try
         {
 			if (VERSION >= '4.0.2.0'){
@@ -1013,6 +1022,15 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     }
 
 	public function uninstall(): void {
+		$this->load->language('extension/razorpay/payment/razorpay');
+
+		if (!$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+		{
+			$this->session->data['error_warning'] = $this->language->get('error_permission');
+
+			return;
+		}
+
 		try{
 			$this->load->model('extension/razorpay/payment/razorpay');
 
