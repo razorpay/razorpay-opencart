@@ -986,9 +986,16 @@ class Razorpay extends \Opencart\System\Engine\Controller {
     {
         $this->load->language('extension/razorpay/payment/razorpay');
 
-        if (!$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+        $route = $this->request->get['route'] ?? '';
+
+        if ($route !== 'extension/payment.install'
+            && !$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
         {
-            $this->session->data['error_warning'] = $this->language->get('error_permission');
+            $error = $this->language->get('error_permission');
+            $this->session->data['error_warning'] = $error;
+
+            $this->response->addHeader('Content-Type: application/json');
+            $this->response->setOutput(json_encode(['error' => $error]));
 
             return;
         }
@@ -1024,9 +1031,16 @@ class Razorpay extends \Opencart\System\Engine\Controller {
 	public function uninstall(): void {
 		$this->load->language('extension/razorpay/payment/razorpay');
 
-		if (!$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
+		$route = $this->request->get['route'] ?? '';
+
+		if ($route !== 'extension/payment.uninstall'
+			&& !$this->user->hasPermission('modify', 'extension/razorpay/payment/razorpay'))
 		{
-			$this->session->data['error_warning'] = $this->language->get('error_permission');
+			$error = $this->language->get('error_permission');
+			$this->session->data['error_warning'] = $error;
+
+			$this->response->addHeader('Content-Type: application/json');
+			$this->response->setOutput(json_encode(['error' => $error]));
 
 			return;
 		}
