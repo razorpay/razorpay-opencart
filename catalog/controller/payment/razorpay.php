@@ -79,18 +79,15 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     exit ;
                 }
 
-                $subscriptionData = $this->get_subscription_order_creation_data($this->session->data['order_id']);
-
-                if(empty($this->session->data["razorpay_subscription_id_" . $this->session->data['order_id']]) === true)
+                if(empty($this->session->data["razorpay_subscription_order_id_" . $this->session->data['order_id']]) === true)
                 {
+                    $subscriptionData = $this->get_subscription_order_creation_data($this->session->data['order_id']);
                     $subscription_order = $this->api->subscription->create($subscriptionData['subscriptionData'])->toArray();
 
                     // Save subscription details to DB
                     $this->model_extension_razorpay_payment_razorpay->saveSubscriptionDetails($subscription_order, $subscriptionData["planData"], $subscriptionData['subscriptionData']['customer_id'], $this->session->data['order_id']);
 
                     $this->session->data["razorpay_subscription_order_id_" . $this->session->data['order_id']] = $subscription_order['id'];
-                    $data['razorpay_order_id'] = $this->session->data["razorpay_subscription_order_id_" . $this->session->data['order_id']];
-                    $data['is_subscription'] = "true";
                     $cartDetails = $this->cart->getProducts();
 
                     $cart_id = array_key_first($cartDetails);
@@ -132,6 +129,9 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                     $this->log->write("RZP subscriptionID (:" . $subscription_order['id'] . ") created for Opencart OrderID (:" . $this->session->data['order_id'] . ")");
                 }
 
+                $data['razorpay_order_id'] = $this->session->data["razorpay_subscription_order_id_" . $this->session->data['order_id']];
+                $data['is_subscription'] = "true";
+
             }
             else
             {
@@ -156,26 +156,19 @@ class Razorpay extends \Opencart\System\Engine\Controller {
                 }
 
                 if (
-                    (isset($this->session->data["razorpay_order_id_" . $this->session->data['order_id']]) === false) or
-                    (
-                        (isset($this->session->data["razorpay_order_id_" . $this->session->data['order_id']]) === true) and
-                        (
-                            ($this->session->data["razorpay_order_amount"] === 0) or
-                            ($this->session->data["razorpay_order_amount"] !== $order_data["amount"] or 
-                            ($this->session->data["razorpay_order_amount"] === $order_data["amount"])
-                            )
-                        )
-                    )
+                    isset($this->session->data["razorpay_order_id_" . $this->session->data['order_id']]) === false or
+                    $this->session->data["razorpay_order_amount"] !== $order_data["amount"]
                 )
                 {
                     $razorpay_order = $this->api->order->create($order_data);
 
                     $this->session->data["razorpay_order_amount"] = $order_data["amount"];
                     $this->session->data["razorpay_order_id_" . $this->session->data['order_id']] = $razorpay_order['id'];
-                    $data['razorpay_order_id'] = $this->session->data["razorpay_order_id_" . $this->session->data['order_id']];
 
                     $this->log->write("RZP orderID (:" . $razorpay_order['id'] . ") created for Opencart OrderID (:" . $this->session->data['order_id'] . ")");
                 }
+
+                $data['razorpay_order_id'] = $this->session->data["razorpay_order_id_" . $this->session->data['order_id']];
             }
 
         }
